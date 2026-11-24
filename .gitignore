@@ -1,0 +1,21 @@
+# Python
+__pycache__/
+*.pyc
+
+# Virtual environments
+.venv/
+.venv-1/
+
+# Test and coverage output
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Local database created by run.py
+instance/
+*.db
+
+# Editor and system files
+.vscode/
+.DS_Store
+Thumbs.db

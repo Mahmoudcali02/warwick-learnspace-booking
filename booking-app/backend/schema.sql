@@ -1,0 +1,82 @@
+PRAGMA foreign_keys = ON;
+
+CREATE TABLE IF NOT EXISTS departments (
+    department_id INTEGER PRIMARY KEY,
+    name          TEXT NOT NULL UNIQUE
+);
+
+CREATE TABLE IF NOT EXISTS courses (
+    course_id     INTEGER PRIMARY KEY,
+    name          TEXT NOT NULL UNIQUE,
+    department_id INTEGER NOT NULL REFERENCES departments(department_id),
+    enrolled      INTEGER NOT NULL DEFAULT 0 CHECK (enrolled >= 0)
+);
+
+CREATE TABLE IF NOT EXISTS roles (
+    role_id INTEGER PRIMARY KEY,
+    name    TEXT NOT NULL UNIQUE
+);
+
+CREATE TABLE IF NOT EXISTS users (
+    user_id       INTEGER PRIMARY KEY,
+    university_id TEXT NOT NULL UNIQUE,
+    full_name     TEXT NOT NULL,
+    email         TEXT NOT NULL UNIQUE,
+    role_id       INTEGER NOT NULL REFERENCES roles(role_id),
+    course_id     INTEGER REFERENCES courses(course_id),
+    password_hash TEXT NOT NULL,
+    is_active     INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1))
+);
+
+CREATE TABLE IF NOT EXISTS resource_types (
+    type_id INTEGER PRIMARY KEY,
+    name    TEXT NOT NULL UNIQUE
+);
+
+CREATE TABLE IF NOT EXISTS resources (
+    resource_id   INTEGER PRIMARY KEY,
+    name          TEXT NOT NULL UNIQUE,
+    type_id       INTEGER NOT NULL REFERENCES resource_types(type_id),
+    department_id INTEGER NOT NULL REFERENCES departments(department_id),
+    location      TEXT NOT NULL,
+    capacity      INTEGER NOT NULL CHECK (capacity > 0),
+    units         INTEGER NOT NULL DEFAULT 1 CHECK (units > 0),
+    accessible    INTEGER NOT NULL DEFAULT 1 CHECK (accessible IN (0, 1)),
+    is_active     INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1))
+);
+
+CREATE TABLE IF NOT EXISTS booking_statuses (
+    status_id  INTEGER PRIMARY KEY,
+    name       TEXT NOT NULL UNIQUE,
+    holds_slot INTEGER NOT NULL CHECK (holds_slot IN (0, 1))
+);
+
+CREATE TABLE IF NOT EXISTS booking_reasons (
+    reason_id INTEGER PRIMARY KEY,
+    name      TEXT NOT NULL UNIQUE
+);
+
+CREATE TABLE IF NOT EXISTS bookings (
+    booking_id  INTEGER PRIMARY KEY,
+    user_id     INTEGER NOT NULL REFERENCES users(user_id),
+    resource_id INTEGER NOT NULL REFERENCES resources(resource_id),
+    status_id   INTEGER NOT NULL REFERENCES booking_statuses(status_id),
+    reason_id   INTEGER NOT NULL REFERENCES booking_reasons(reason_id),
+    start_at    TEXT NOT NULL,
+    end_at      TEXT NOT NULL,
+    notes       TEXT NOT NULL DEFAULT '',
+    created_at  TEXT NOT NULL,
+    updated_at  TEXT NOT NULL,
+    CHECK (end_at > start_at)
+);
+
+CREATE INDEX IF NOT EXISTS idx_bookings_resource_time ON bookings(resource_id, start_at, end_at);
+
+CREATE TABLE IF NOT EXISTS audit_log (
+    audit_id   INTEGER PRIMARY KEY,
+    actor_id   INTEGER NOT NULL REFERENCES users(user_id),
+    action     TEXT NOT NULL CHECK (action IN ('create', 'update', 'cancel', 'delete')),
+    booking_id INTEGER NOT NULL,
+    details    TEXT NOT NULL DEFAULT '',
+    at         TEXT NOT NULL
+);
