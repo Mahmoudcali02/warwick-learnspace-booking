@@ -51,3 +51,14 @@ class Database:
             self.conn.executemany(
                 "INSERT OR IGNORE INTO booking_statuses(name, holds_slot) VALUES (?, ?)",
                 [(s, 1 if s == STATUS_CONFIRMED else 0) for s in STATUSES])
+
+    def lookup_id(self, table: str, name: str) -> int:
+        """Return the id for a name in a lookup table, for example a status name."""
+        allowed = {"roles": "role_id", "resource_types": "type_id",
+                   "booking_statuses": "status_id", "booking_reasons": "reason_id"}
+        if table not in allowed:
+            raise ValueError(f"Unknown lookup table {table}")
+        row = self.one(f"SELECT {allowed[table]} FROM {table} WHERE name = ?", (name,))
+        if row is None:
+            raise KeyError(f"{name!r} not found in {table}")
+        return row[0]
