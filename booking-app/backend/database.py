@@ -62,3 +62,11 @@ class Database:
         if row is None:
             raise KeyError(f"{name!r} not found in {table}")
         return row[0]
+
+    def set_meta(self, key: str, value: str) -> None:
+            with self.transaction():
+                self.execute("INSERT OR REPLACE INTO app_meta(key, value) VALUES (?, ?)", (key, value))
+
+    def get_meta(self, key: str, default=None):
+        row = self.one("SELECT value FROM app_meta WHERE key = ?", (key,))
+        return row[0] if row else default

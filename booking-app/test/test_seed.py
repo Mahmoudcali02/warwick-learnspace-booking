@@ -1,0 +1,62 @@
+"""The sample data must obey the booking rules, or the demo would show impossible data."""
+from datetime import date
+
+from backend.database import Database
+from backend.seed import demo_day_for, seed, term_start_for
+
+
+def seeded():
+    db = Database(":memory:")
+    db.init_schema()
+    info = seed(db, today=date(2026, 11, 23), students=80)
+    return db, info
+
+
+def test_seed_is_repeatable():
+    (a, _), (b, _) = seeded(), seeded()
+    sql = "SELECT resource_id, start_at, status_id FROM bookings ORDER BY booking_id"
+    assert [tuple(r) for r in a.query(sql)] == [tuple(r) for r in b.query(sql)]
+
+
+def test_seed_has_no_clashes():
+    db, _ = seeded()
+    clashes = db.one("""
+        SELECT COUNT(*) FROM bookings b1
+        JOIN bookings b2 ON b1.resource_id = b2.resource_id AND b1.booking_id < b2.booking_id
+         AND b1.start_at < b2.end_at AND b1.end_at > b2.start_at
+        JOIN booking_statuses s1 ON s1.status_id = b1.status_id AND s1.holds_slot = 1
+        JOIN booking_statuses s2 ON s2.status_id = b2.status_id AND s2.holds_slot = 1
+        JOIN resources r ON r.resource_id = b1.resource_id AND r.units = 1""")[0]
+    assert clashes == 0
+
+
+def test_past_bookings_are_not_confirmed_and_future_ones_are_not_completed():
+    db, _ = seeded()
+    rows = db.query("SELECT s.name, b.start_at FROM bookings b JOIN booking_statuses s USING (status_id)")
+    assert all(not (status == "Confirmed" and start < "2026-11-23 09:00") for status, start in rows)
+    assert all(not (status in ("Completed", "No show") and start >= "2026-11-23 09:00")
+               for status, start in rows)
+
+
+def test_term_and_demo_dates():
+    assert term_start_for(date(2026, 11, 23)) == date(2026, 10, 12)
+    assert demo_day_for(date(2026, 11, 23)) == date(2026, 11, 25)
+    assert demo_day_for(date(2026, 11, 25)) == date(2026, 12, 2)     # never today
+
+
+def test_demo_clash_slot_is_set_up():
+    db, info = seeded()
+    day = info["demo_day"].isoformat()
+    rows = db.query("SELECT b.start_at, b.end_at FROM bookings b JOIN resources r USING (resource_id) "
+                    "JOIN booking_statuses s USING (status_id) "
+                    "WHERE r.name = 'Library Study Room 2.04' AND b.start_at LIKE ? AND s.holds_slot = 1",
+                    (day + "%",))
+    spans = [tuple(r) for r in rows]
+    assert (f"{day} 10:00", f"{day} 11:00") in spans
+    # 11:00 to 14:00 stays free so the suggested alternative always works in the live demo
+    assert not [s for s in spans if s[0] < f"{day} 14:00" and s[1] > f"{day} 11:00"]
+
+
+def test_term_dates_are_stored():
+    db, info = seeded()
+    assert db.get_meta("term_start") == info["term_start"].isoformat()
