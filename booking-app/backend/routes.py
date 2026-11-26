@@ -5,7 +5,7 @@ from flask import Blueprint, abort, current_app, flash, redirect, render_templat
 
 from .config import REASONS, RESOURCE_TYPES, STATUSES
 from .models import Booking
-from .repositories import AuditRepository, BookingRepository, ResourceRepository, UserRepository
+from .repositories import AuditRepository, BookingRepository, ResourceRepository
 from .services import (REPORT_ROLES, STAFF_ROLES, BookingError, PermissionDenied, allowed_statuses,
                        can_change, can_see_full_ids, can_view_all)
 from .web import current_user, get_db, get_service, login_required, roles_required
@@ -76,8 +76,8 @@ def bookings():
     return render_template("bookings.html", rows=rows, status=status, q=text, counts=counts, statuses=STATUSES)
 
 
-def _form_context(resource_id, day, start, end, reason, notes, owner_uid="", errors=None,
-                  alternatives=None, booking=None, status=None, history=None):
+def _form_context(resource_id, day, start, end, reason, notes, errors=None,
+                  booking=None, status=None, history=None):
     """Everything the booking form page needs, including the day timeline for the chosen room."""
     service = get_service()
     resource = ResourceRepository(get_db()).get(resource_id) if resource_id else None
@@ -88,10 +88,10 @@ def _form_context(resource_id, day, start, end, reason, notes, owner_uid="", err
             hour = parse_dt(day, slot["hour"])
             slot["mine"] = bool(end_dt and hour < end_dt and hour + timedelta(hours=1) > start_dt)
             timeline.append(slot)
-    return dict(resource=resource, resources=ResourceRepository(get_db()).active(), day=day, start=start,
-                end=end, reason=reason, notes=notes, owner_uid=owner_uid, errors=errors or [],
-                alternatives=alternatives, booking=booking, reasons=REASONS, timeline=timeline,
-                status=status, statuses=allowed_statuses(current_user()), history=history or [])
+        return dict(resource=resource, resources=ResourceRepository(get_db()).active(), day=day, start=start,
+                end=end, reason=reason, notes=notes, errors=errors or [], booking=booking,
+                reasons=REASONS, timeline=timeline, status=status,
+                statuses=allowed_statuses(current_user()), history=history or [])
 
 
 @bp.route("/bookings/new", methods=["GET", "POST"])
@@ -102,8 +102,7 @@ def new_booking():
     day = src.get("date", (now().date() + timedelta(days=1)).isoformat())
     start, end = src.get("start", "10:00"), src.get("end", "12:00")
     reason, notes = src.get("reason", REASONS[0]), src.get("notes", "")[:300]
-    owner_uid = src.get("owner_uid", "").strip()
-    errors, alternatives = [], None
+    errors = []
     if request.method == "POST":
         start_dt, end_dt = parse_dt(day, start), parse_dt(day, end)
         if not resource_id:
@@ -112,23 +111,18 @@ def new_booking():
             errors.append("Please enter a valid date and times.")
         if reason not in REASONS:
             errors.append("Please choose a reason from the list.")
-        owner = user
-        if user.role in STAFF_ROLES and owner_uid:
-            owner = UserRepository(get_db()).by_university_id(owner_uid)
-            if owner is None:
-                errors.append("No active user has that university ID.")
         if not errors:
             try:
-                new_id = get_service().create(user, Booking(None, owner.user_id, resource_id, "Confirmed",
+                new_id = get_service().create(user, Booking(None, user.user_id, resource_id, "Confirmed",
                                                             reason, start_dt, end_dt, notes))
                 flash(f"Booking #{new_id} confirmed.", "success")
                 return redirect(url_for("main.bookings"))
             except BookingError as err:
-                errors, alternatives = err.messages, err.alternatives
+                errors = err.messages
             except PermissionDenied as err:
                 errors.append(str(err))
     return render_template("booking_form.html", **_form_context(
-        resource_id, day, start, end, reason, notes, owner_uid, errors, alternatives))
+        resource_id, day, start, end, reason, notes, errors))
 
 
 def _history(booking_id):
@@ -158,7 +152,7 @@ def edit_booking(booking_id):
     resource_id, day, start, end = f.get("resource_id", type=int), f.get("date", ""), f.get("start", ""), f.get("end", "")
     reason, notes, status = f.get("reason", ""), f.get("notes", "")[:300], f.get("status", booking.status)
     start_dt, end_dt = parse_dt(day, start), parse_dt(day, end)
-    errors, alternatives = [], None
+    errors = []
     if start_dt is None or end_dt is None:
         errors.append("Please enter a valid date and times.")
     if reason not in REASONS:
@@ -171,11 +165,11 @@ def edit_booking(booking_id):
             flash(f"Booking #{booking_id} updated.", "success")
             return redirect(url_for("main.bookings"))
         except BookingError as err:
-            errors, alternatives = err.messages, err.alternatives
+            errors = err.messages
         except PermissionDenied as err:
             errors.append(str(err))
     return render_template("booking_form.html", **_form_context(
-        resource_id, day, start, end, reason, notes, errors=errors, alternatives=alternatives,
+        resource_id, day, start, end, reason, notes, errors=errors,
         booking=booking, status=status, history=_history(booking_id)))
 
 

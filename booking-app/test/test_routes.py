@@ -82,7 +82,7 @@ def test_full_clash_demo_flow(client):
     form = {"resource_id": "1", "date": DEMO_DAY, "start": "10:00", "end": "12:00",
             "reason": "Group project work", "notes": "", "csrf_token": token(client, "/bookings/new?resource_id=1")}
     page = client.post("/bookings/new", data=form).get_data(as_text=True)
-    assert "Booking clash" in page and "Same resource, 11:00 to 13:00" in page
+    assert "Booking clash" in page and "Free alternatives" not in page
     form.update(start="11:00", end="13:00")
     page = client.post("/bookings/new", data=form, follow_redirects=True).get_data(as_text=True)
     booking_id = re.search(r"Booking #(\d+) confirmed", page).group(1)

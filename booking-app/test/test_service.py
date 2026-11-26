@@ -76,14 +76,7 @@ def test_all_errors_are_reported_together(world):
     assert len(err.value.messages) == 2      # resource clash and personal clash
 
 
-# alternatives
-def test_clash_suggests_nearest_free_slots_and_other_rooms(world):
-    create(world, start="10:00", end="11:00")
-    with pytest.raises(BookingError) as err:
-        create(world, who="student2", actor="student2", start="10:00", end="12:00")
-    alts = err.value.alternatives
-    assert alts.same_resource[0] == (at("11:00"), at("13:00"))
-    assert [r.name for r in alts.other_resources] == ["Study Room 2.06"]
+
 
 
 def test_find_available_hides_booked_rooms(world):
@@ -98,8 +91,9 @@ def test_student_cannot_book_for_someone_else(world):
         create(world, actor="student", who="student2")
 
 
-def test_staff_can_book_for_a_student(world):
-    assert create(world, actor="staff", who="student")
+def test_staff_cannot_book_for_a_student(world):
+    with pytest.raises(PermissionDenied):
+        create(world, actor="staff", who="student")
 
 
 def test_manager_cannot_create(world):

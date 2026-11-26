@@ -2,7 +2,7 @@
 
 Routes call this layer and never touch SQL. Each rule is a small function so it can be tested alone.
 """
-from dataclasses import dataclass, field, replace
+from dataclasses import replace
 from datetime import datetime, timedelta
 from typing import Callable
 
@@ -18,20 +18,13 @@ REPORT_ROLES = {"staff", "manager", "admin"}
 class BookingError(Exception):
     """A booking broke one or more rules. Holds every message, not just the first."""
 
-    def __init__(self, messages: list, alternatives=None):
+    def __init__(self, messages: list):
         super().__init__("; ".join(messages))
         self.messages = messages
-        self.alternatives = alternatives
 
 
 class PermissionDenied(Exception):
     pass
-
-
-@dataclass
-class Alternatives:
-    same_resource: list = field(default_factory=list)     # (start, end) pairs
-    other_resources: list = field(default_factory=list)   # Resource objects
 
 
 # Step 4: pure rule functions
@@ -138,13 +131,11 @@ class BookingService:
             if errors:
                 raise BookingError(errors)
             return
-        alternatives = None
         taken = self.bookings.holding_overlaps(resource.resource_id, booking.start_at, booking.end_at,
                                                exclude_id)
         if is_clash(taken, resource.units):
             spans = ", ".join(f"{b.start_at:%H:%M} to {b.end_at:%H:%M}" for b in taken)
             errors.append(f"Booking clash: {resource.name} is already booked from {spans}.")
-            alternatives = self.suggest(resource, booking.start_at, booking.end_at)
         if self.bookings.user_overlaps(owner.user_id, booking.start_at, booking.end_at, exclude_id):
             errors.append("This person already has another booking at that time.")
         if owner.role == "student":
@@ -153,14 +144,14 @@ class BookingService:
                 errors.append(f"Fair use limit: {used:g} of {self.rules.weekly_hours_limit} hours "
                               f"already booked this week.")
         if errors:
-            raise BookingError(errors, alternatives)
+            raise BookingError(errors)
 
     # create, update, cancel, delete
     def create(self, actor: User, booking: Booking) -> int:
         if actor.role not in STAFF_ROLES and actor.role != "student":
             raise PermissionDenied("Your role cannot create bookings.")
-        if actor.role == "student" and booking.user_id != actor.user_id:
-            raise PermissionDenied("Students can only book for themselves.")
+        if booking.user_id != actor.user_id:
+            raise PermissionDenied("You can only make bookings for yourself.")
         owner = self.users.get(booking.user_id)
         if owner is None:
             raise BookingError(["The person for this booking was not found."])
@@ -198,7 +189,7 @@ class BookingService:
         self.bookings.delete(booking_id)
         self.audit.record(actor.user_id, "delete", booking_id, "", self.clock())
 
-    # search and suggestions
+    # search
     def held_by_resource(self, resources: list, day: datetime) -> dict:
         day_start = day.replace(hour=0, minute=0)
         held = self.bookings.holding_on_day([r.resource_id for r in resources], day_start,
@@ -225,19 +216,3 @@ class BookingService:
             strip.append({"hour": f"{hour:%H:%M}", "free": self.is_free(resource, held, hour, nxt)})
             hour = nxt
         return strip
-
-    def suggest(self, resource: Resource, start: datetime, end: datetime, limit: int = 3) -> Alternatives:
-        """Nearest free times on the same resource, plus other free resources of the same type."""
-        length, step = end - start, timedelta(minutes=self.rules.slot_minutes)
-        day_open = start.replace(hour=self.rules.open_time.hour, minute=self.rules.open_time.minute)
-        day_close = start.replace(hour=self.rules.close_time.hour, minute=self.rules.close_time.minute)
-        held = self.held_by_resource([resource], start)[resource.resource_id]
-        now, slots, cursor = self.clock(), [], day_open
-        while cursor + length <= day_close:
-            if cursor >= now and cursor != start and self.is_free(resource, held, cursor, cursor + length):
-                slots.append((cursor, cursor + length))
-            cursor += step
-        slots.sort(key=lambda s: abs(s[0] - start))
-        others = [r for r, _ in self.find_available(start, end, resource.type_name)
-                  if r.resource_id != resource.resource_id][:limit]
-        return Alternatives(same_resource=slots[:limit], other_resources=others)
