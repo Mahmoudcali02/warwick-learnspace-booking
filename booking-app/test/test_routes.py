@@ -1,0 +1,126 @@
+"""End to end tests through the Flask test client, using the seeded demo database."""
+import re
+import shutil
+from datetime import date, datetime
+
+import pytest
+
+from backend import create_app
+from backend.config import Settings
+from backend.database import Database
+from backend.seed import seed
+
+TODAY = date(2026, 11, 23)
+CLOCK = datetime(2026, 11, 23, 9, 0)
+DEMO_DAY = "2026-11-25"
+
+
+@pytest.fixture(scope="module")
+def db_file(tmp_path_factory):
+    """Seed one database file for the whole module (slow part, done once)."""
+    path = str(tmp_path_factory.mktemp("data") / "test.db")
+    db = Database(path)
+    db.init_schema()
+    seed(db, today=TODAY, students=60)
+    db.close()
+    return path
+
+
+@pytest.fixture
+def client(db_file, tmp_path):
+    """Each test gets its own copy of the database, so tests never affect each other."""
+    copy = str(tmp_path / "copy.db")
+    shutil.copy(db_file, copy)
+    app = create_app(Settings(database=copy, secret_key="test"), clock=lambda: CLOCK)
+    return app.test_client()
+
+
+def token(client, path="/login"):
+    page = client.get(path).get_data(as_text=True)
+    return re.search(r'name="csrf_token" value="([0-9a-f]+)"', page).group(1)
+
+
+def login(client, uid):
+    return client.post("/login", data={"university_id": uid, "password": "demo123",
+                                       "csrf_token": token(client)})
+
+
+def test_pages_need_login(client):
+    for path in ["/search", "/bookings", "/bookings/new"]:
+        response = client.get(path)
+        assert response.status_code == 302 and "/login" in response.headers["Location"]
+
+
+def test_wrong_password_shows_one_generic_message(client):
+    response = client.post("/login", data={"university_id": "staff01", "password": "nope",
+                                           "csrf_token": token(client)})
+    assert "The ID or password is not correct." in response.get_data(as_text=True)
+
+
+def test_post_without_csrf_token_is_rejected(client):
+    login(client, "u2100001")
+    assert client.post("/bookings/new", data={"resource_id": 1}).status_code == 400
+
+
+def test_login_ignores_outside_redirect(client):
+    response = client.post("/login?next=//evil.example", data={
+        "university_id": "u2100001", "password": "demo123", "csrf_token": token(client)})
+    assert response.headers["Location"] == "/"
+
+
+def test_student_search_shows_free_rooms(client):
+    login(client, "u2100001")
+    page = client.get(f"/search?type=Study+room&date={DEMO_DAY}&start=11:00&end=13:00").get_data(as_text=True)
+    assert "Library Study Room 2.04" in page
+    page = client.get(f"/search?type=Study+room&date={DEMO_DAY}&start=10:00&end=11:00").get_data(as_text=True)
+    assert "Library Study Room 2.04" not in page        # booked 10:00 to 11:00 in the seed
+
+
+def test_full_clash_demo_flow(client):
+    """The live demo: clash, pick the alternative, see it confirmed, then cancel it."""
+    login(client, "u2100001")
+    form = {"resource_id": "1", "date": DEMO_DAY, "start": "10:00", "end": "12:00",
+            "reason": "Group project work", "notes": "", "csrf_token": token(client, "/bookings/new?resource_id=1")}
+    page = client.post("/bookings/new", data=form).get_data(as_text=True)
+    assert "Booking clash" in page and "Same resource, 11:00 to 13:00" in page
+    form.update(start="11:00", end="13:00")
+    page = client.post("/bookings/new", data=form, follow_redirects=True).get_data(as_text=True)
+    booking_id = re.search(r"Booking #(\d+) confirmed", page).group(1)
+    page = client.post(f"/bookings/{booking_id}/cancel", data={"csrf_token": token(client, "/bookings")},
+                       follow_redirects=True).get_data(as_text=True)
+    assert f"Booking #{booking_id} cancelled." in page
+
+
+def test_student_cannot_delete_or_edit_others(client):
+    login(client, "u2100001")
+    assert client.get("/bookings/1/delete").status_code == 403
+    assert client.get("/bookings/1/edit").status_code == 403     # booking 1 is another student's
+
+
+def test_staff_sees_masked_ids_and_admin_sees_full(client):
+    login(client, "staff01")
+    assert "••••" in client.get("/bookings").get_data(as_text=True)
+    client.post("/logout", data={"csrf_token": token(client, "/bookings")})
+    login(client, "admin01")
+    assert "••••" not in client.get("/bookings").get_data(as_text=True)
+
+
+def test_staff_edit_and_delete(client):
+    login(client, "staff01")
+    response = client.post("/bookings/1/edit", data={
+        "resource_id": "1", "date": DEMO_DAY, "start": "10:00", "end": "11:00", "reason": "Other",
+        "notes": "Checked", "status": "Confirmed", "csrf_token": token(client, "/bookings")},
+        follow_redirects=True)
+    assert "Booking #1 updated." in response.get_data(as_text=True)
+    response = client.post("/bookings/1/delete", data={"csrf_token": token(client, "/bookings")},
+                           follow_redirects=True)
+    assert "Booking #1 deleted." in response.get_data(as_text=True)
+    assert client.get("/bookings/1/edit").status_code == 404
+
+
+def test_bookings_filters(client):
+    login(client, "staff01")
+    page = client.get("/bookings?status=Cancelled").get_data(as_text=True)
+    assert "chip Confirmed" not in page and "chip Cancelled" in page
+    page = client.get("/bookings?q=Laptop").get_data(as_text=True)
+    assert "Laptop loan" in page and "Quiet Pod" not in page

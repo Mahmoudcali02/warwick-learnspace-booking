@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block title %}Error {{ code }} · LearnSpace{% endblock %}
+{% block content %}
+<div class="card" style="max-width:640px">
+  <h1>{{ {400: 'Request not accepted', 403: 'Access denied', 404: 'Not found'}.get(code, 'Error') }}</h1>
+  <p>{{ message }}</p>
+  <a class="btn" href="{{ url_for('main.home') if user else url_for('auth.login') }}">Go to the home page</a>
+</div>
+{% endblock %}

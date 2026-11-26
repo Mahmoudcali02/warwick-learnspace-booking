@@ -1,6 +1,8 @@
 """Values shared across the app, kept in one place so they are easy to change."""
-from dataclasses import dataclass
+import os
+from dataclasses import dataclass, field
 from datetime import time
+from pathlib import Path
 
 STATUS_CONFIRMED = "Confirmed"
 STATUS_COMPLETED = "Completed"
@@ -23,3 +25,12 @@ class Rules:
     max_days_ahead: int = 28            # students can book up to four weeks ahead
     underused_threshold: float = 0.30   # below 30% use counts as underused (analytics)
     min_group_size: int = 5             # smaller groups are merged in reports (privacy)
+
+
+@dataclass
+class Settings:
+    """Where the database lives and the secret key for sessions. Both can be set by environment variables."""
+    database: str = field(default_factory=lambda: os.environ.get(
+        "BOOKING_DB", str(Path(__file__).resolve().parent.parent / "instance" / "booking.db")))
+    secret_key: str = field(default_factory=lambda: os.environ.get("BOOKING_SECRET", "dev-only-change-me"))
+    rules: Rules = field(default_factory=Rules)
