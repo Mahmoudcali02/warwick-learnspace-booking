@@ -12,17 +12,29 @@ from .conftest import NOW, at
 RULES = Rules()
 
 
-@pytest.mark.parametrize("start,end,expected", [
-    ("10:00", "12:00", []),
-    ("08:00", "18:00", ["A single booking can last at most 4 hours."]),
-    ("07:30", "09:00", ["Bookings must be between 08:00 and 18:00."]),
-    ("17:00", "18:30", ["Bookings must be between 08:00 and 18:00."]),
-    ("10:15", "11:00", ["Times must be on the 30 minute mark."]),
-    ("12:00", "10:00", ["The end time must be after the start time."]),
-    ("12:00", "12:00", ["The end time must be after the start time."]),
+@pytest.mark.parametrize("start,end,kind,expected", [
+    ("10:00", "12:00", "Study room", []),
+    ("10:00", "10:30", "Study room", ["A booking must last at least 1 hour."]),
+    ("10:00", "13:00", "Study room", ["A booking for this resource can last at most 2 hours."]),
+    ("10:00", "14:00", "Equipment", []),                    # laptops can be borrowed for longer
+    ("10:00", "12:00", "Computer lab", ["A booking for this resource can last at most 1.5 hours."]),
+    ("08:00", "09:00", "Support session", ["Bookings for this resource must be between 09:00 and 17:00."]),
+    ("10:15", "11:00", "Study room", ["Times must be on the 30 minute mark.",
+                                      "A booking must last at least 1 hour."]),
+    ("12:00", "10:00", "Study room", ["The end time must be after the start time."]),
+    ("12:00", "12:00", "Study room", ["The end time must be after the start time."]),
 ])
-def test_check_times(start, end, expected):
-    assert check_times(at(start), at(end), RULES) == expected
+def test_check_times(start, end, kind, expected):
+    assert check_times(at(start), at(end), RULES, kind) == expected
+
+
+def test_study_rooms_are_open_all_night_in_term_time():
+    assert check_times(at("22:00"), at("00:00", "2026-11-26"), RULES, "Study room", in_term=True) == []
+
+
+def test_opening_hours_are_shorter_outside_term():
+    assert check_times(at("17:00"), at("19:00"), RULES, "Study room", in_term=False) == \
+        ["Bookings for this resource must be between 08:00 and 18:00."]
 
 
 def test_booking_must_be_on_one_day():
@@ -35,10 +47,11 @@ def test_past_booking_is_refused():
         ["Bookings cannot be made in the past."]
 
 
-def test_students_limited_to_28_days_ahead_but_staff_are_not():
+def test_one_month_ahead_for_everyone_except_admin():
     far = datetime(2027, 1, 20, 10)
-    assert check_window(far, NOW, "student", RULES) == ["Students can book up to 28 days ahead."]
-    assert check_window(far, NOW, "staff", RULES) == []
+    for role in ("student", "staff"):
+        assert check_window(far, NOW, role, RULES) == ["Bookings can be made up to 30 days ahead."]
+    assert check_window(far, NOW, "admin", RULES) == []
 
 
 @pytest.mark.parametrize("taken,units,clash", [(0, 1, False), (1, 1, True), (1, 2, False), (2, 2, True)])

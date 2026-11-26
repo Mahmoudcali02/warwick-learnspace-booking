@@ -1,4 +1,6 @@
-"""Service layer: clash detection, fair use, permissions, alternatives and the audit trail."""
+"""Service layer: clash detection, booking limit, permissions and the audit trail."""
+from datetime import date
+
 import pytest
 
 from backend.repositories import AuditRepository
@@ -86,9 +88,20 @@ def test_all_errors_are_reported_together(world):
     assert len(err.value.messages) == 2      # resource clash and personal clash
 
 
+# opening hours depend on term dates
+def test_study_rooms_open_late_in_term_time(world):
+    world["service"].term = (date(2026, 9, 28), date(2026, 12, 11))
+    assert create(world, start="20:00", end="22:00")
 
 
+def test_shorter_hours_outside_term(world):
+    world["service"].term = (date(2026, 9, 28), date(2026, 11, 20))     # term ended last week
+    with pytest.raises(BookingError) as err:
+        create(world, start="17:00", end="19:00")
+    assert "Bookings for this resource must be between 08:00 and 18:00." in err.value.messages
 
+
+# search
 def test_find_available_hides_booked_rooms(world):
     create(world)
     free = [r.name for r, _ in world["service"].find_available(at("10:00"), at("12:00"), "Study room")]
@@ -154,9 +167,9 @@ def test_moving_a_booking_into_a_clash_is_refused(world):
 
 
 def test_update_does_not_clash_with_itself(world):
-    booking = create(world, start="10:00", end="12:00")
-    updated = world["service"].update(world["get"]("student"), booking, {"end_at": at("12:30")})
-    assert updated.end_at == at("12:30")
+    booking = create(world, start="10:00", end="11:00")
+    updated = world["service"].update(world["get"]("student"), booking, {"end_at": at("11:30")})
+    assert updated.end_at == at("11:30")
 
 
 # audit trail

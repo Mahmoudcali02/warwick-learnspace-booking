@@ -1,30 +1,34 @@
 """Values shared across the app, kept in one place so they are easy to change."""
 import os
 from dataclasses import dataclass, field
-from datetime import time
 from pathlib import Path
 
-STATUS_CONFIRMED = "Confirmed"
-STATUS_COMPLETED = "Completed"
-STATUS_CANCELLED = "Cancelled"
-STATUS_NO_SHOW = "No show"
-STATUSES = [STATUS_CONFIRMED, STATUS_COMPLETED, STATUS_CANCELLED, STATUS_NO_SHOW]
-
-ROLES = ["student", "staff", "manager", "admin"]
-RESOURCE_TYPES = ["Study room", "Computer lab", "Equipment", "Support session", "Group space"]
-REASONS = ["Group project work", "Individual study", "Revision session", "Teaching or tutorial", "Other"]
 
 @dataclass(frozen=True)
 class Rules:
     """Booking rules agreed with the stakeholders in the mock interviews."""
-    open_time: time = time(8, 0)
-    close_time: time = time(18, 0)
     slot_minutes: int = 30              # bookings start and end on the half hour
-    max_duration_hours: int = 4         # one booking cannot exceed four hours
+    min_hours: float = 1                # every booking lasts at least one hour
+    max_hours: float = 2                # most resources allow two hours at most
+    max_hours_by_type: dict = field(default_factory=lambda: {"Equipment": 4, "Computer lab": 1.5})
+    # opening hours as (open, close) on the 24 hour clock. "default" covers every other type.
+    term_hours: dict = field(default_factory=lambda: {
+        "default": (0, 24), "Support session": (9, 17), "Lecture room": (8, 21)})
+    vacation_hours: dict = field(default_factory=lambda: {
+        "default": (8, 18), "Support session": (10, 16), "Lecture room": (9, 17)})
     max_bookings_per_resource: int = 2  # upcoming bookings one person may hold on one resource
-    max_days_ahead: int = 28            # students can book up to four weeks ahead
+    max_days_ahead: int = 30            # everyone except admin can book up to one month ahead
     underused_threshold: float = 0.30   # below 30% use counts as underused (analytics)
     min_group_size: int = 5             # smaller groups are merged in reports (privacy)
+
+    def longest(self, type_name) -> float:
+        """The longest booking allowed for this type of resource."""
+        return self.max_hours_by_type.get(type_name, self.max_hours)
+
+    def opening(self, type_name, in_term=True) -> tuple:
+        """Opening hours for this type of resource, in term time or outside it."""
+        table = self.term_hours if in_term else self.vacation_hours
+        return table.get(type_name, table["default"])
 
 
 @dataclass
@@ -34,3 +38,14 @@ class Settings:
         "BOOKING_DB", str(Path(__file__).resolve().parent.parent / "instance" / "booking.db")))
     secret_key: str = field(default_factory=lambda: os.environ.get("BOOKING_SECRET", "dev-only-change-me"))
     rules: Rules = field(default_factory=Rules)
+
+
+STATUS_CONFIRMED = "Confirmed"
+STATUS_COMPLETED = "Completed"
+STATUS_CANCELLED = "Cancelled"
+STATUS_NO_SHOW = "No show"
+STATUSES = [STATUS_CONFIRMED, STATUS_COMPLETED, STATUS_CANCELLED, STATUS_NO_SHOW]
+
+ROLES = ["student", "staff", "manager", "admin"]
+RESOURCE_TYPES = ["Study room", "Computer lab", "Lecture room", "Equipment", "Support session", "Group space"]
+REASONS = ["Group project work", "Individual study", "Revision session", "Teaching or tutorial", "Other"]

@@ -28,26 +28,30 @@ class PermissionDenied(Exception):
 
 
 # Step 4: pure rule functions
-def check_times(start: datetime, end: datetime, rules: Rules) -> list:
+def check_times(start: datetime, end: datetime, rules: Rules, type_name=None, in_term=True) -> list:
     if end <= start:
         return ["The end time must be after the start time."]
     errors = []
-    if start.date() != end.date():
+    midnight = start.replace(hour=0, minute=0)
+    opens, closes = rules.opening(type_name, in_term)
+    if end > midnight + timedelta(days=1):           # ending at midnight still counts as the same day
         errors.append("A booking must start and end on the same day.")
-    if start.time() < rules.open_time or end.time() > rules.close_time:
-        errors.append(f"Bookings must be between {rules.open_time:%H:%M} and {rules.close_time:%H:%M}.")
+    elif start < midnight + timedelta(hours=opens) or end > midnight + timedelta(hours=closes):
+        errors.append(f"Bookings for this resource must be between {opens:02d}:00 and {closes:02d}:00.")
     if start.minute % rules.slot_minutes or end.minute % rules.slot_minutes:
         errors.append(f"Times must be on the {rules.slot_minutes} minute mark.")
-    if end - start > timedelta(hours=rules.max_duration_hours):
-        errors.append(f"A single booking can last at most {rules.max_duration_hours} hours.")
+    if end - start < timedelta(hours=rules.min_hours):
+        errors.append(f"A booking must last at least {rules.min_hours:g} hour.")
+    elif end - start > timedelta(hours=rules.longest(type_name)):
+        errors.append(f"A booking for this resource can last at most {rules.longest(type_name):g} hours.")
     return errors
 
 
 def check_window(start: datetime, now: datetime, role: str, rules: Rules) -> list:
     if start < now:
         return ["Bookings cannot be made in the past."]
-    if role == "student" and start > now + timedelta(days=rules.max_days_ahead):
-        return [f"Students can book up to {rules.max_days_ahead} days ahead."]
+    if role != "admin" and start > now + timedelta(days=rules.max_days_ahead):
+        return [f"Bookings can be made up to {rules.max_days_ahead} days ahead."]
     return []
 
 
@@ -94,10 +98,14 @@ class BookingService:
 
     def __init__(self, bookings: BookingRepository, resources: ResourceRepository,
                  users: UserRepository, audit: AuditRepository, rules: Rules | None = None,
-                 clock: Callable[[], datetime] = datetime.now):
+                 clock: Callable[[], datetime] = datetime.now, term: tuple | None = None):
         self.bookings, self.resources, self.users, self.audit = bookings, resources, users, audit
         self.rules = rules or Rules()
         self.clock = clock
+        self.term = term                     # (first day, last day) of term. None means always term time.
+
+    def in_term(self, moment: datetime) -> bool:
+        return self.term is None or self.term[0] <= moment.date() <= self.term[1]
 
     # reading
     def list_for(self, actor: User, status=None, text="") -> list:
@@ -123,7 +131,8 @@ class BookingService:
         resource = self.resources.get(booking.resource_id)
         if resource is None or not resource.is_active:
             raise BookingError(["This resource is not available for booking."])
-        errors = check_times(booking.start_at, booking.end_at, self.rules)
+        errors = check_times(booking.start_at, booking.end_at, self.rules, resource.type_name,
+            self.in_term(booking.start_at))
         if errors:
             raise BookingError(errors)
         if check_window_rule:
@@ -211,9 +220,11 @@ class BookingService:
                 for r in candidates if self.is_free(r, taken[r.resource_id], start, end)]
 
     def hourly_strip(self, resource: Resource, held: list, day: datetime) -> list:
-        strip, hour = [], day.replace(hour=self.rules.open_time.hour, minute=0)
-        while hour.time() < self.rules.close_time:
-            nxt = hour + timedelta(hours=1)
-            strip.append({"hour": f"{hour:%H:%M}", "free": self.is_free(resource, held, hour, nxt)})
-            hour = nxt
+        """One entry per opening hour of this resource on that day."""
+        opens, closes = self.rules.opening(resource.type_name, self.in_term(day))
+        midnight, strip = day.replace(hour=0, minute=0), []
+        for h in range(opens, closes):
+            hour = midnight + timedelta(hours=h)
+            strip.append({"hour": f"{hour:%H:%M}",
+                          "free": self.is_free(resource, held, hour, hour + timedelta(hours=1))})
         return strip

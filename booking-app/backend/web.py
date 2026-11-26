@@ -1,5 +1,6 @@
 """Glue between Flask and the service layer: one database per request, login, roles and CSRF."""
 import secrets
+from datetime import date
 from functools import wraps
 
 from flask import abort, current_app, g, redirect, render_template, request, session, url_for
@@ -19,8 +20,11 @@ def get_service() -> BookingService:
     if "service" not in g:
         db = get_db()
         settings = current_app.config["BOOKING_SETTINGS"]
+        first, last = db.get_meta("term_start"), db.get_meta("term_end")
+        term = (date.fromisoformat(first), date.fromisoformat(last)) if first and last else None
         g.service = BookingService(BookingRepository(db), ResourceRepository(db), UserRepository(db),
-                                   AuditRepository(db), settings.rules, current_app.config["BOOKING_CLOCK"])
+            AuditRepository(db), settings.rules, current_app.config["BOOKING_CLOCK"],
+            term)
     return g.service
 
 

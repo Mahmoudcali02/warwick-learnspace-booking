@@ -14,8 +14,8 @@
     </select>
   </label>
   <label>Date <input type="date" name="date" value="{{ form.date }}" required></label>
-  <label>From <input type="time" name="start" value="{{ form.start }}" step="1800" min="08:00" max="18:00" required></label>
-  <label>To <input type="time" name="end" value="{{ form.end }}" step="1800" min="08:00" max="18:00" required></label>
+  <label>From <input type="time" name="start" value="{{ form.start }}" step="1800" required></label>
+  <label>To <input type="time" name="end" value="{{ form.end }}" step="1800" required></label>
   <label>Minimum capacity
     <select name="capacity">
       {% for v, text in [('0','Any'),('2','2 or more'),('5','5 or more'),('10','10 or more')] %}
@@ -49,7 +49,7 @@
       {% else %}
       <div class="card">Nothing is free for that time. Try a different time or another resource type.</div>
       {% endfor %}
-      <p class="legend"><span><i style="background:#2F7D5B"></i>Free</span><span><i style="background:#C7D0DA"></i>Booked</span><span>Bars show 08:00 to 18:00 in hourly slots</span></p>
+      <p class="legend"><span><i style="background:#2F7D5B"></i>Free</span><span><i style="background:#C7D0DA"></i>Booked</span><span>Bars show the opening hours in hourly slots</span></p>
     {% endif %}
   </section>
 
