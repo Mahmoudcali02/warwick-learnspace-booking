@@ -21,7 +21,7 @@ class Rules:
     close_time: time = time(18, 0)
     slot_minutes: int = 30              # bookings start and end on the half hour
     max_duration_hours: int = 4         # one booking cannot exceed four hours
-    weekly_hours_limit: int = 6         # fair use limit for students
+    max_bookings_per_resource: int = 2  # upcoming bookings one person may hold on one resource
     max_days_ahead: int = 28            # students can book up to four weeks ahead
     underused_threshold: float = 0.30   # below 30% use counts as underused (analytics)
     min_group_size: int = 5             # smaller groups are merged in reports (privacy)

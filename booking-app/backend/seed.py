@@ -106,7 +106,7 @@ def seed(db: Database, today: date | None = None, students: int = 160, rng_seed:
 
     occupancy = {}        # (resource, day, half hour) -> units taken
     user_busy = {}        # (user, day, half hour) -> True
-    user_week_hours = {}  # (user, week) -> hours
+    user_upcoming = {}    # (user, resource) -> upcoming confirmed bookings
     rows = []
 
     def free(rid, units, uid, day, a, b):
@@ -131,6 +131,7 @@ def seed(db: Database, today: date | None = None, students: int = 160, rng_seed:
     rid_of = {r[3]: r[0] for r in res_rows}
     add_row(student_ids[0], rid_of["Library Study Room 2.04"], STATUS_CONFIRMED, demo_day, 4, 6)
     take(rid_of["Library Study Room 2.04"], student_ids[0], demo_day, 4, 6, True)
+    user_upcoming[(student_ids[0], rid_of["Library Study Room 2.04"])] = 1
 
     # a few bookings for the demo student so My bookings is not empty
     me = demo_ids["student"]
@@ -159,9 +160,6 @@ def seed(db: Database, today: date | None = None, students: int = 160, rng_seed:
                     if day == demo_day and name in protected and b > 4 and a < 12:
                         continue      # keep 10:00 to 14:00 free for the demo alternatives
                     uid = rng.choice(student_ids)
-                    hours = (b - a) / 2
-                    if user_week_hours.get((uid, week), 0) + hours > rules.weekly_hours_limit:
-                        continue      # respect fair use
                     if not free(rid, units, uid, day, a, b):
                         continue      # respect the clash rules
                     start_dt = datetime.combine(day, time(8)) + timedelta(minutes=30 * a)
@@ -169,11 +167,13 @@ def seed(db: Database, today: date | None = None, students: int = 160, rng_seed:
                         status = rng.choices([STATUS_COMPLETED, STATUS_NO_SHOW, STATUS_CANCELLED],
                                              [0.84, 0.062, 0.098])[0]
                     else:
+                        if user_upcoming.get((uid, rid), 0) >= rules.max_bookings_per_resource:
+                            continue      # respect the booking limit
                         status = rng.choices([STATUS_CONFIRMED, STATUS_CANCELLED], [0.91, 0.09])[0]
                     holds = status != STATUS_CANCELLED
                     take(rid, uid, day, a, b, holds)
-                    if holds:
-                        user_week_hours[(uid, week)] = user_week_hours.get((uid, week), 0) + hours
+                    if status == STATUS_CONFIRMED:
+                        user_upcoming[(uid, rid)] = user_upcoming.get((uid, rid), 0) + 1
                     add_row(uid, rid, status, day, a, b)
         day += timedelta(days=1)
 

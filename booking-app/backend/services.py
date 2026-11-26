@@ -113,9 +113,10 @@ class BookingService:
         return booking
 
     # validation
-    def weekly_hours(self, user_id: int, moment: datetime, exclude_id=None) -> float:
-        start, end = week_bounds(moment)
-        return sum(b.hours for b in self.bookings.user_overlaps(user_id, start, end, exclude_id))
+    def upcoming_on_resource(self, user_id: int, resource_id: int, exclude_id=None) -> int:
+        """How many confirmed future bookings this person holds on this resource."""
+        upcoming = self.bookings.search(status=CONFIRMED, user_id=user_id, start=self.clock())
+        return len([b for b in upcoming if b.resource_id == resource_id and b.booking_id != exclude_id])
 
     def validate(self, booking: Booking, owner: User, exclude_id=None, check_window_rule=True) -> None:
         """Run every rule and raise one BookingError holding all the problems found."""
@@ -138,11 +139,11 @@ class BookingService:
             errors.append(f"Booking clash: {resource.name} is already booked from {spans}.")
         if self.bookings.user_overlaps(owner.user_id, booking.start_at, booking.end_at, exclude_id):
             errors.append("This person already has another booking at that time.")
-        if owner.role == "student":
-            used = self.weekly_hours(owner.user_id, booking.start_at, exclude_id)
-            if used + booking.hours > self.rules.weekly_hours_limit:
-                errors.append(f"Fair use limit: {used:g} of {self.rules.weekly_hours_limit} hours "
-                              f"already booked this week.")
+        if owner.role != "admin":
+            held = self.upcoming_on_resource(owner.user_id, resource.resource_id, exclude_id)
+            if held >= self.rules.max_bookings_per_resource:
+                errors.append(f"Booking limit: you already hold {held} upcoming bookings for {resource.name}. "
+                              f"The limit is {self.rules.max_bookings_per_resource} per resource.")
         if errors:
             raise BookingError(errors)
 

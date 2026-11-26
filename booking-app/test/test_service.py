@@ -50,23 +50,33 @@ def test_same_person_cannot_hold_two_bookings_at_once(world):
     assert "This person already has another booking at that time." in err.value.messages
 
 
-def test_fair_use_limit_for_students(world):
-    create(world, start="08:00", end="12:00")                          # 4 hours
+def test_booking_limit_is_two_upcoming_per_resource(world):
+    create(world, start="10:00", end="11:00")
+    create(world, start="13:00", end="14:00")
     with pytest.raises(BookingError) as err:
-        create(world, start="13:00", end="16:00", day="2026-11-26")    # 3 more is too many
-    assert any("Fair use limit" in m for m in err.value.messages)
-    assert create(world, start="13:00", end="15:00", day="2026-11-26")  # 2 more makes 6, allowed
+        create(world, start="15:00", end="16:00")
+    assert any("Booking limit" in m for m in err.value.messages)
+    assert create(world, what="room2", start="15:00", end="16:00")     # another resource is fine
 
 
-def test_fair_use_resets_next_week(world):
-    create(world, start="08:00", end="12:00")
-    create(world, start="13:00", end="15:00", day="2026-11-26")
-    assert create(world, start="10:00", end="12:00", day="2026-12-01")
+def test_cancelled_bookings_do_not_count_towards_the_limit(world):
+    first = create(world, start="10:00", end="11:00")
+    create(world, start="13:00", end="14:00")
+    world["service"].cancel(world["get"]("student"), first)
+    assert create(world, start="15:00", end="16:00")
 
 
-def test_staff_are_not_limited_by_fair_use(world):
-    create(world, actor="staff", who="staff", start="08:00", end="12:00")
-    assert create(world, actor="staff", who="staff", what="room2", start="13:00", end="17:00")
+def test_moving_a_booking_does_not_count_itself(world):
+    create(world, start="10:00", end="11:00")
+    second = create(world, start="13:00", end="14:00")
+    moved = world["service"].update(world["get"]("student"), second,
+                                    {"start_at": at("14:00"), "end_at": at("15:00")})
+    assert moved.start_at == at("14:00")
+
+
+def test_admin_is_not_limited(world):
+    for day in ("2026-11-25", "2026-11-26", "2026-11-27"):
+        assert create(world, actor="admin", who="admin", day=day)
 
 
 def test_all_errors_are_reported_together(world):
