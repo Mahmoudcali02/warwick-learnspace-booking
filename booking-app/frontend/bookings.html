@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+{% block title %}{{ 'My bookings' if user.role == 'student' else 'Manage bookings' }} · LearnSpace{% endblock %}
+{% block content %}
+<div class="spread">
+  <div>
+    <h1>{{ 'My bookings' if user.role == 'student' else 'Manage bookings' }}</h1>
+    <p class="lead">{{ 'View, change or cancel your bookings.' if user.role == 'student' else 'Create, view, update and delete bookings across departments.' }}</p>
+  </div>
+  {% if user.role in ['student', 'staff', 'admin'] %}
+  <a class="btn" href="{{ url_for('main.search') }}">+ New booking</a>
+  {% endif %}
+</div>
+
+<div class="card spread" style="align-items:center">
+  <nav class="tabs" aria-label="Filter by status">
+    <a href="{{ url_for('main.bookings', q=q) }}" {% if not status %}aria-current="page"{% endif %}>All ({{ counts.values()|sum }})</a>
+    {% for s in statuses %}
+    <a href="{{ url_for('main.bookings', status=s, q=q) }}" {% if s == status %}aria-current="page"{% endif %}>{{ s }} ({{ counts.get(s, 0) }})</a>
+    {% endfor %}
+  </nav>
+  <form method="get" role="search" style="display:flex;gap:8px">
+    {% if status %}<input type="hidden" name="status" value="{{ status }}">{% endif %}
+    <label class="sr-only" for="q">Search bookings</label>
+    <input id="q" type="search" name="q" value="{{ q }}" placeholder="Resource, course or student ID" style="min-width:240px">
+    <button class="btn ghost" type="submit">Search</button>
+  </form>
+</div>
+
+<div class="card tablewrap">
+  <table>
+    <caption class="sr-only">Bookings, newest first</caption>
+    <thead><tr>
+      <th scope="col">Booking</th><th scope="col">Resource</th><th scope="col">Date and time</th>
+      {% if user.role != 'student' %}<th scope="col">Booked by</th><th scope="col">Course</th>{% endif %}
+      <th scope="col">Reason</th><th scope="col">Status</th><th scope="col" style="text-align:right">Actions</th>
+    </tr></thead>
+    <tbody>
+    {% for b in rows %}
+      <tr>
+        <td style="color:#4A5566">#{{ b.booking_id }}</td>
+        <td style="font-weight:600">{{ b.resource_name }}</td>
+        <td>{{ b.start_at.strftime('%a %d %b, %H:%M') }} to {{ b.end_at.strftime('%H:%M') }}</td>
+        {% if user.role != 'student' %}<td class="mono">{{ b.user_university_id|show_id }}</td><td>{{ b.course }}</td>{% endif %}
+        <td>{{ b.reason }}</td>
+        <td><span class="chip {{ b.status }}">{{ b.status }}</span></td>
+        <td class="actions">
+          {% if perm.can_change(user, b) %}
+            <a class="btn ghost small" href="{{ url_for('main.edit_booking', booking_id=b.booking_id) }}">Edit<span class="sr-only"> booking {{ b.booking_id }}</span></a>
+            {% if b.status == 'Confirmed' %}
+            <form method="post" action="{{ url_for('main.cancel_booking', booking_id=b.booking_id) }}">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <button class="btn plain small" type="submit">Cancel<span class="sr-only"> booking {{ b.booking_id }}</span></button>
+            </form>
+            {% endif %}
+          {% endif %}
+          {% if perm.can_delete(user) %}
+            <a class="btn danger small" href="{{ url_for('main.delete_booking', booking_id=b.booking_id) }}">Delete<span class="sr-only"> booking {{ b.booking_id }}</span></a>
+          {% endif %}
+        </td>
+      </tr>
+    {% else %}
+      <tr><td colspan="8">No bookings match these filters.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+<p class="foot">{% if user.role == 'student' %}Students cancel rather than delete, so the record stays for planning reports.{% else %}Student IDs are partly hidden. Only administrators see full IDs, and every change is written to the activity log.{% endif %}</p>
+{% endblock %}

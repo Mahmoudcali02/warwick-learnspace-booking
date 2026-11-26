@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+{% block title %}Find a space · LearnSpace{% endblock %}
+{% block content %}
+<div>
+  <h1>Find an available space</h1>
+  <p class="lead">Search study rooms, labs, equipment and support sessions across all departments.</p>
+</div>
+
+<form class="card grid" method="get" aria-label="Search filters">
+  <label>Resource type
+    <select name="type">
+      <option value="">Any type</option>
+      {% for t in types %}<option {% if t == form.type %}selected{% endif %}>{{ t }}</option>{% endfor %}
+    </select>
+  </label>
+  <label>Date <input type="date" name="date" value="{{ form.date }}" required></label>
+  <label>From <input type="time" name="start" value="{{ form.start }}" step="1800" min="08:00" max="18:00" required></label>
+  <label>To <input type="time" name="end" value="{{ form.end }}" step="1800" min="08:00" max="18:00" required></label>
+  <label>Minimum capacity
+    <select name="capacity">
+      {% for v, text in [('0','Any'),('2','2 or more'),('5','5 or more'),('10','10 or more')] %}
+      <option value="{{ v }}" {% if v == form.capacity %}selected{% endif %}>{{ text }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  <label class="check"><input type="checkbox" name="accessible" value="1" {% if form.accessible %}checked{% endif %}> Step free access only</label>
+  <button class="btn" type="submit">Search</button>
+</form>
+
+<div class="row">
+  <section class="grow" aria-label="Results" style="display:flex;flex-direction:column;gap:12px">
+    {% if error %}
+      <div class="alert error" role="alert">{{ error }}</div>
+    {% else %}
+      <h2 style="margin:0">{{ results|length }} free on {{ start.strftime('%a %d %b') }}, {{ form.start }} to {{ form.end }}</h2>
+      {% for res, strip in results %}
+      <article class="card result">
+        <div style="min-width:220px">
+          <h3>{{ res.name }}</h3>
+          <p>{{ res.location }} · Capacity {{ res.capacity }}{% if res.units > 1 %} · {{ res.units }} units{% endif %}{% if res.accessible %} · Step free{% endif %}</p>
+        </div>
+        <div style="display:flex;align-items:center;gap:10px">
+          <div class="strip" role="img" aria-label="Free hours: {% for s in strip if s.free %}{{ s.hour }} {% endfor %}">
+            {% for s in strip %}<span class="{{ 'free' if s.free }}" title="{{ s.hour }} {{ 'free' if s.free else 'booked' }}"></span>{% endfor %}
+          </div>
+          <a class="btn" href="{{ url_for('main.new_booking', resource_id=res.resource_id, date=form.date, start=form.start, end=form.end) }}">Book<span class="sr-only"> {{ res.name }}</span></a>
+        </div>
+      </article>
+      {% else %}
+      <div class="card">Nothing is free for that time. Try a different time or another resource type.</div>
+      {% endfor %}
+      <p class="legend"><span><i style="background:#2F7D5B"></i>Free</span><span><i style="background:#C7D0DA"></i>Booked</span><span>Bars show 08:00 to 18:00 in hourly slots</span></p>
+    {% endif %}
+  </section>
+
+  <aside class="side" aria-label="Help">
+    <div class="card">
+      <h2>Your upcoming bookings</h2>
+      <ul class="list" style="font-size:14px">
+        {% for b in upcoming %}<li><span>{{ b.resource_name }}</span><span style="color:#4A5566">{{ b.start_at.strftime('%a %d %b, %H:%M') }}</span></li>
+        {% else %}<li>No upcoming bookings.</li>{% endfor %}
+      </ul>
+      <a href="{{ url_for('main.bookings') }}" style="display:inline-block;margin-top:12px;font-weight:600">View all bookings</a>
+    </div>
+    <div class="alert info">
+      <h2 style="font-size:16px;margin-bottom:6px">Fair use</h2>
+      Each student can hold up to {{ rules.weekly_hours_limit }} hours of bookings per week, up to {{ rules.max_days_ahead }} days ahead, so spaces stay available across all courses.
+    </div>
+  </aside>
+</div>
+{% endblock %}

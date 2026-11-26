@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}Delete booking · LearnSpace{% endblock %}
+{% block content %}
+<div class="card" style="max-width:640px">
+  <h1>Delete booking #{{ booking.booking_id }}?</h1>
+  <p>{{ booking.resource_name }}, {{ booking.start_at.strftime('%a %d %b %Y, %H:%M') }} to {{ booking.end_at.strftime('%H:%M') }}, booked by {{ booking.user_university_id|show_id }} ({{ booking.status }}).</p>
+  <div class="alert error">Deleting removes the record from reports. Cancelling keeps it. This cannot be undone.</div>
+  <form method="post" style="display:flex;gap:10px;margin-top:16px">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <a class="btn plain" href="{{ url_for('main.bookings') }}">Keep booking</a>
+    <button class="btn danger" type="submit">Delete booking</button>
+  </form>
+</div>
+{% endblock %}
