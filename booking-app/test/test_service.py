@@ -124,11 +124,28 @@ def test_manager_cannot_create(world):
         create(world, actor="manager", who="manager")
 
 
-def test_student_sees_only_own_bookings(world):
+def test_only_admin_sees_other_peoples_bookings(world):
     create(world)
     create(world, who="student2", actor="student2", what="room2")
+    create(world, who="staff", actor="staff", what="laptops")
     assert len(world["service"].list_for(world["get"]("student"))) == 1
-    assert len(world["service"].list_for(world["get"]("staff"))) == 2
+    assert len(world["service"].list_for(world["get"]("staff"))) == 1       # only their own
+    assert len(world["service"].list_for(world["get"]("manager"))) == 0     # reports only
+    assert len(world["service"].list_for(world["get"]("admin"))) == 3
+
+
+def test_staff_cannot_open_a_students_booking(world):
+    booking = create(world)
+    with pytest.raises(PermissionDenied):
+        world["service"].get_for(world["get"]("staff"), booking)
+
+
+def test_student_can_edit_and_cancel_own_booking(world):
+    booking = create(world, start="10:00", end="11:00")
+    moved = world["service"].update(world["get"]("student"), booking,
+                                    {"start_at": at("14:00"), "end_at": at("15:00"), "notes": "moved"})
+    assert moved.start_at == at("14:00") and moved.notes == "moved"
+    assert world["service"].cancel(world["get"]("student"), booking).status == "Cancelled"
 
 
 def test_student_cannot_edit_another_students_booking(world):
@@ -143,14 +160,16 @@ def test_student_cannot_mark_attendance(world):
         world["service"].update(world["get"]("student"), mine, {"status": "Completed"})
 
 
-def test_staff_can_mark_no_show(world):
+def test_only_admin_records_attendance(world):
     booking = create(world)
-    assert world["service"].update(world["get"]("staff"), booking, {"status": "No show"}).status == "No show"
+    with pytest.raises(PermissionDenied):
+        world["service"].update(world["get"]("staff"), booking, {"status": "No show"})
+    assert world["service"].update(world["get"]("admin"), booking, {"status": "No show"}).status == "No show"
 
 
-def test_only_staff_and_admin_delete(world):
+def test_only_admin_deletes(world):
     booking = create(world)
-    for role in ("student", "manager"):
+    for role in ("student", "staff", "manager"):
         with pytest.raises(PermissionDenied):
             world["service"].delete(world["get"](role), booking)
     world["service"].delete(world["get"]("admin"), booking)
@@ -175,8 +194,8 @@ def test_update_does_not_clash_with_itself(world):
 # audit trail
 def test_every_change_is_logged(world):
     booking = create(world)
-    world["service"].update(world["get"]("staff"), booking, {"notes": "check"})
+    world["service"].update(world["get"]("admin"), booking, {"notes": "check"})
     world["service"].cancel(world["get"]("student"), booking)
-    world["service"].delete(world["get"]("staff"), booking)
+    world["service"].delete(world["get"]("admin"), booking)
     actions = [h["action"] for h in AuditRepository(world["db"]).for_booking(booking)]
     assert actions == ["create", "update", "cancel", "delete"]

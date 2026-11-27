@@ -6,7 +6,7 @@ from flask import Blueprint, abort, current_app, flash, redirect, render_templat
 from .config import REASONS, RESOURCE_TYPES, STATUSES
 from .models import Booking
 from .repositories import AuditRepository, BookingRepository, ResourceRepository
-from .services import (REPORT_ROLES, STAFF_ROLES, BookingError, PermissionDenied, allowed_statuses,
+from .services import (ADMIN, BOOKER_ROLES, REPORT_ROLES, BookingError, PermissionDenied, allowed_statuses,
                        can_change, can_see_full_ids, can_view_all)
 from .web import current_user, get_db, get_service, login_required, roles_required
 
@@ -88,14 +88,13 @@ def _form_context(resource_id, day, start, end, reason, notes, errors=None,
             hour = parse_dt(day, slot["hour"])
             slot["mine"] = bool(end_dt and hour < end_dt and hour + timedelta(hours=1) > start_dt)
             timeline.append(slot)
-        return dict(resource=resource, resources=ResourceRepository(get_db()).active(), day=day, start=start,
-                end=end, reason=reason, notes=notes, errors=errors or [], booking=booking,
-                reasons=REASONS, timeline=timeline, status=status,
-                statuses=allowed_statuses(current_user()), history=history or [])
+    return dict(resource=resource, resources=ResourceRepository(get_db()).active(), day=day, start=start,
+                end=end, reason=reason, notes=notes, errors=errors or [], booking=booking, reasons=REASONS, timeline=timeline,
+                status=status, statuses=allowed_statuses(current_user()), history=history or [])
 
 
 @bp.route("/bookings/new", methods=["GET", "POST"])
-@roles_required("student", *STAFF_ROLES)
+@roles_required(*BOOKER_ROLES)
 def new_booking():
     user, src = current_user(), (request.form if request.method == "POST" else request.args)
     resource_id = src.get("resource_id", type=int)
@@ -126,7 +125,7 @@ def new_booking():
 
 
 def _history(booking_id):
-    if current_user().role in REPORT_ROLES:
+    if current_user().role == ADMIN:
         return AuditRepository(get_db()).for_booking(booking_id)
     return []
 
@@ -189,7 +188,7 @@ def cancel_booking(booking_id):
 
 
 @bp.route("/bookings/<int:booking_id>/delete", methods=["GET", "POST"])
-@roles_required(*STAFF_ROLES)
+@roles_required(ADMIN)
 def delete_booking(booking_id):
     service = get_service()
     try:

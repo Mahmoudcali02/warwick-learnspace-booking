@@ -11,8 +11,9 @@ from .models import Booking, Resource, User
 from .repositories import AuditRepository, BookingRepository, ResourceRepository, UserRepository
 
 CONFIRMED, CANCELLED = "Confirmed", "Cancelled"
-STAFF_ROLES = {"staff", "admin"}
-REPORT_ROLES = {"staff", "manager", "admin"}
+ADMIN = "admin"
+BOOKER_ROLES = {"student", "staff", "admin"}    # managers only read reports
+REPORT_ROLES = {"manager", "admin"}             # aggregated analytics, never individual records
 
 
 class BookingError(Exception):
@@ -64,13 +65,14 @@ def week_bounds(moment: datetime) -> tuple:
     return monday, monday + timedelta(days=7)
 
 
-# Step 5: permissions
+# Step 5: permissions (updated after the stakeholder interview)
 def can_view_all(user: User) -> bool:
-    return user.role in REPORT_ROLES
+    """Only the administrator sees individual records belonging to other people."""
+    return user.role == ADMIN
 
 
 def can_delete(user: User) -> bool:
-    return user.role in STAFF_ROLES
+    return user.role == ADMIN
 
 
 def can_view_analytics(user: User) -> bool:
@@ -78,17 +80,17 @@ def can_view_analytics(user: User) -> bool:
 
 
 def can_see_full_ids(user: User) -> bool:
-    return user.role == "admin"
+    return user.role == ADMIN
 
 
 def can_change(user: User, booking: Booking) -> bool:
-    """Staff and admins change any booking. Students change only their own."""
-    return user.role in STAFF_ROLES or (user.role == "student" and booking.user_id == user.user_id)
+    """The administrator changes any booking. Everyone else changes only their own."""
+    return user.role == ADMIN or booking.user_id == user.user_id
 
 
 def allowed_statuses(user: User) -> list:
-    """Students may only confirm or cancel. Staff also record attendance."""
-    return STATUSES if user.role in STAFF_ROLES else [CONFIRMED, CANCELLED]
+    """Only the administrator records attendance. Everyone else may only confirm or cancel."""
+    return STATUSES if user.role == ADMIN else [CONFIRMED, CANCELLED]
 
 
 # Step 5: the service class
@@ -132,7 +134,7 @@ class BookingService:
         if resource is None or not resource.is_active:
             raise BookingError(["This resource is not available for booking."])
         errors = check_times(booking.start_at, booking.end_at, self.rules, resource.type_name,
-            self.in_term(booking.start_at))
+                             self.in_term(booking.start_at))
         if errors:
             raise BookingError(errors)
         if check_window_rule:
@@ -158,7 +160,7 @@ class BookingService:
 
     # create, update, cancel, delete
     def create(self, actor: User, booking: Booking) -> int:
-        if actor.role not in STAFF_ROLES and actor.role != "student":
+        if actor.role not in BOOKER_ROLES:
             raise PermissionDenied("Your role cannot create bookings.")
         if booking.user_id != actor.user_id:
             raise PermissionDenied("You can only make bookings for yourself.")
@@ -194,7 +196,7 @@ class BookingService:
 
     def delete(self, actor: User, booking_id: int) -> None:
         if not can_delete(actor):
-            raise PermissionDenied("Only staff and administrators can delete bookings.")
+            raise PermissionDenied("Only the administrator can delete bookings.")
         self.get_for(actor, booking_id)
         self.bookings.delete(booking_id)
         self.audit.record(actor.user_id, "delete", booking_id, "", self.clock())

@@ -1,10 +1,10 @@
 {% extends "base.html" %}
-{% block title %}{{ 'My bookings' if user.role == 'student' else 'Manage bookings' }} · LearnSpace{% endblock %}
+{% block title %}{{ 'Manage bookings' if user.role == 'admin' else 'My bookings' }} · LearnSpace{% endblock %}
 {% block content %}
 <div class="spread">
   <div>
-    <h1>{{ 'My bookings' if user.role == 'student' else 'Manage bookings' }}</h1>
-    <p class="lead">{{ 'View, change or cancel your bookings.' if user.role == 'student' else 'Create, view, update and delete bookings across departments.' }}</p>
+    <h1>{{ 'Manage bookings' if user.role == 'admin' else 'My bookings' }}</h1>
+    <p class="lead">{{ 'View, update and delete bookings across every department.' if user.role == 'admin' else 'View, change or cancel your bookings.' }}</p>
   </div>
   {% if user.role in ['student', 'staff', 'admin'] %}
   <a class="btn" href="{{ url_for('main.search') }}">+ New booking</a>
@@ -31,7 +31,7 @@
     <caption class="sr-only">Bookings, newest first</caption>
     <thead><tr>
       <th scope="col">Booking</th><th scope="col">Resource</th><th scope="col">Date and time</th>
-      {% if user.role != 'student' %}<th scope="col">Booked by</th><th scope="col">Course</th>{% endif %}
+      {% if user.role == 'admin' %}<th scope="col">Booked by</th><th scope="col">Course</th>{% endif %}
       <th scope="col">Reason</th><th scope="col">Status</th><th scope="col" style="text-align:right">Actions</th>
     </tr></thead>
     <tbody>
@@ -40,7 +40,7 @@
         <td style="color:#4A5566">#{{ b.booking_id }}</td>
         <td style="font-weight:600">{{ b.resource_name }}</td>
         <td>{{ b.start_at.strftime('%a %d %b, %H:%M') }} to {{ b.end_at.strftime('%H:%M') }}</td>
-        {% if user.role != 'student' %}<td class="mono">{{ b.user_university_id|show_id }}</td><td>{{ b.course }}</td>{% endif %}
+        {% if user.role == 'admin' %}<td class="mono">{{ b.user_university_id|show_id }}</td><td>{{ b.course }}</td>{% endif %}
         <td>{{ b.reason }}</td>
         <td><span class="chip {{ b.status }}">{{ b.status }}</span></td>
         <td class="actions">
@@ -64,5 +64,5 @@
     </tbody>
   </table>
 </div>
-<p class="foot">{% if user.role == 'student' %}Students cancel rather than delete, so the record stays for planning reports.{% else %}Student IDs are partly hidden. Only administrators see full IDs, and every change is written to the activity log.{% endif %}</p>
+<p class="foot">{% if user.role == 'admin' %}Only the administrator sees other people's bookings. Every change is written to the activity log.{% else %}You see only your own bookings. Cancelled bookings stay on record for planning reports.{% endif %}</p>
 {% endblock %}

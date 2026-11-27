@@ -21,7 +21,7 @@
     {% if user.role in ['student', 'staff', 'admin'] %}
     <a href="{{ url_for('main.search') }}" {% if page in ['main.search', 'main.new_booking'] %}class="active" aria-current="page"{% endif %}>Find a space</a>
     {% endif %}
-    <a href="{{ url_for('main.bookings') }}" {% if page in ['main.bookings', 'main.edit_booking', 'main.delete_booking'] %}class="active" aria-current="page"{% endif %}>{{ 'My bookings' if user.role == 'student' else 'Manage bookings' }}</a>
+    <a href="{{ url_for('main.bookings') }}" {% if page in ['main.bookings', 'main.edit_booking', 'main.delete_booking'] %}class="active" aria-current="page"{% endif %}>{{ 'Manage bookings' if user.role == 'admin' else 'My bookings' }}</a>
     {# Step 8 adds the Analytics link here #}
   </nav>
   <div class="who">

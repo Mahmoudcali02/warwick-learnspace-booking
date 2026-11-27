@@ -77,7 +77,7 @@ def test_student_search_shows_free_rooms(client):
 
 
 def test_full_clash_demo_flow(client):
-    """The live demo: clash, pick the alternative, see it confirmed, then cancel it."""
+    """The live demo: clash, pick a free time, see it confirmed, then cancel it."""
     login(client, "u2100001")
     form = {"resource_id": "1", "date": DEMO_DAY, "start": "10:00", "end": "12:00",
             "reason": "Group project work", "notes": "", "csrf_token": token(client, "/bookings/new?resource_id=1")}
@@ -97,16 +97,20 @@ def test_student_cannot_delete_or_edit_others(client):
     assert client.get("/bookings/1/edit").status_code == 403     # booking 1 is another student's
 
 
-def test_staff_sees_masked_ids_and_admin_sees_full(client):
+def test_staff_never_see_student_records_but_admin_does(client):
     login(client, "staff01")
-    assert "••••" in client.get("/bookings").get_data(as_text=True)
+    page = client.get("/bookings").get_data(as_text=True)
+    assert "Booked by" not in page and "No bookings match these filters." in page
+    assert client.get("/bookings/1/edit").status_code == 403
+    assert client.get("/bookings/1/delete").status_code == 403
     client.post("/logout", data={"csrf_token": token(client, "/bookings")})
     login(client, "admin01")
-    assert "••••" not in client.get("/bookings").get_data(as_text=True)
+    page = client.get("/bookings").get_data(as_text=True)
+    assert "Booked by" in page and "••••" not in page        # admin sees full IDs
 
 
-def test_staff_edit_and_delete(client):
-    login(client, "staff01")
+def test_admin_edit_and_delete(client):
+    login(client, "admin01")
     response = client.post("/bookings/1/edit", data={
         "resource_id": "1", "date": DEMO_DAY, "start": "10:00", "end": "11:00", "reason": "Other",
         "notes": "Checked", "status": "Confirmed", "csrf_token": token(client, "/bookings")},
@@ -119,7 +123,7 @@ def test_staff_edit_and_delete(client):
 
 
 def test_bookings_filters(client):
-    login(client, "staff01")
+    login(client, "admin01")
     page = client.get("/bookings?status=Cancelled").get_data(as_text=True)
     assert "chip Confirmed" not in page and "chip Cancelled" in page
     page = client.get("/bookings?q=Laptop").get_data(as_text=True)
