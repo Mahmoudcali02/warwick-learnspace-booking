@@ -45,7 +45,6 @@ def world(db):
         "student3": users.add("u2100003", "Student Three", "s3@example.ac.uk", "student",
                               password_hash=HASH, course_id=bsc_business),
         "staff": users.add("staff01", "Staff One", "st@example.ac.uk", "staff", password_hash=HASH),
-        "manager": users.add("manager01", "Manager One", "m@example.ac.uk", "manager", password_hash=HASH),
         "admin": users.add("admin01", "Admin One", "a@example.ac.uk", "admin", password_hash=HASH),
         "room": resources.add("Study Room 2.04", "Study room", library, "Library", 6),
         "room2": resources.add("Study Room 2.06", "Study room", library, "Library", 4),

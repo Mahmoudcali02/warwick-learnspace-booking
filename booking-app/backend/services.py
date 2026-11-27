@@ -12,8 +12,8 @@ from .repositories import AuditRepository, BookingRepository, ResourceRepository
 
 CONFIRMED, CANCELLED = "Confirmed", "Cancelled"
 ADMIN = "admin"
-BOOKER_ROLES = {"student", "staff", "admin"}    # managers only read reports
-REPORT_ROLES = {"manager", "admin"}             # aggregated analytics, never individual records
+BOOKER_ROLES = {"student", "staff", "admin"}    # everyone can book for themselves
+REPORT_ROLES = {"admin"}                        # the administrator also manages resources and reads reports
 
 
 class BookingError(Exception):

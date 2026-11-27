@@ -1,4 +1,4 @@
-"""Analytics layer built on pandas. Only managers and the administrator can open it.
+"""Analytics layer built on pandas. Only the administrator can open it.
 
 Every function returns totals only. The input rows hold no names, emails or university IDs,
 and course groups smaller than the agreed minimum are merged into "Other" so that no single
@@ -90,18 +90,23 @@ def utilisation(df: pd.DataFrame, resources: list, start: date, end: date, rules
 
 
 def heatmap(df: pd.DataFrame, n_resource_units: int, start: date, end: date, rules: Rules) -> pd.DataFrame:
-    """Share of all resource units booked for each weekday and opening hour (0 to 1)."""
+    """Share of all resource units booked for each weekday and opening hour (0 to 1).
+
+    Works on whole columns at once (one step per hour of the day) instead of looping over every
+    booking, which keeps the dashboard quick with thousands of bookings."""
     hours = list(range(*rules.report_hours))
     grid = pd.DataFrame(0.0, index=WEEKDAYS, columns=hours)
-    held = df[df["status"].isin(HELD)]
-    for s, e in zip(held["start_at"], held["end_at"]):
-        if s.dayofweek > 4:
-            continue
+    held = df[df["status"].isin(HELD) & (df["weekday"] < 5)]
+    if not held.empty:
+        midnight = held["start_at"].dt.normalize()
         for h in hours:
-            slot_start = s.normalize() + pd.Timedelta(hours=h)
-            overlap = (min(e, slot_start + pd.Timedelta(hours=1)) - max(s, slot_start)).total_seconds()
-            if overlap > 0:
-                grid.loc[WEEKDAYS[s.dayofweek], h] += overlap / 3600
+            slot_start = midnight + pd.Timedelta(hours=h)
+            slot_end = slot_start + pd.Timedelta(hours=1)
+            inside_start = held["start_at"].where(held["start_at"] > slot_start, slot_start)
+            inside_end = held["end_at"].where(held["end_at"] < slot_end, slot_end)
+            overlap = ((inside_end - inside_start).dt.total_seconds() / 3600).clip(lower=0)
+            by_day = overlap.groupby(held["weekday"]).sum().reindex(range(5), fill_value=0.0)
+            grid[h] = by_day.values
     day_counts = pd.Series([d.weekday() for d in open_weekdays(start, end)]).value_counts()
     for i, name in enumerate(WEEKDAYS):
         available = day_counts.get(i, 0) * n_resource_units
@@ -199,3 +204,23 @@ def to_csv(tables: dict) -> str:
 
 def period_label(start: date, end: date) -> str:
     return f"{start:%d %b %Y} to {end:%d %b %Y}"
+
+
+class ReportCache:
+    """Keeps finished reports and charts in memory, so the dashboard and its five charts share one
+    calculation instead of six. The key includes a fingerprint of the bookings table, so any new,
+    changed or deleted booking gives a new key and a fresh report."""
+
+    def __init__(self, max_items: int = 40):
+        self.max_items = max_items
+        self._store = {}
+
+    def get(self, key, build):
+        if key not in self._store:
+            if len(self._store) >= self.max_items:
+                self._store.clear()            # simple and safe: old reports are rebuilt when asked for
+            self._store[key] = build()
+        return self._store[key]
+
+    def __len__(self) -> int:
+        return len(self._store)

@@ -19,7 +19,7 @@ nav.main a { color: #C9D6E3; padding: 10px 14px; border-radius: 8px; text-decora
 nav.main a.active { color: #fff; background: rgba(255,255,255,0.14); font-weight: 600; }
 .who { display: flex; align-items: center; gap: 10px; font-size: 14px; }
 .role { padding: 4px 10px; border-radius: 999px; font-size: 12px; background: #2E4660; text-transform: capitalize; }
-.role.staff, .role.admin { background: #8A5A1E; } .role.manager { background: #5A3E8A; }
+.role.staff { background: #8A5A1E; } .role.admin { background: #5A3E8A; }
 .linkbtn { background: none; border: 1px solid rgba(255,255,255,0.4); color: #fff; border-radius: 8px; padding: 6px 10px; cursor: pointer; font: inherit; font-size: 13px; }
 
 main { width: 100%; max-width: 1200px; margin: 0 auto; padding: 28px 24px 48px; display: flex; flex-direction: column; gap: 18px; }

@@ -147,10 +147,18 @@ def test_university_login_mode_signs_in_from_the_sign_on_server(db_file, tmp_pat
     assert "Sign in with your Warwick account" in page and 'name="password"' not in page
 
 
-def test_manager_lands_on_analytics_and_cannot_book(client):
-    login(client, "manager01")
-    assert client.get("/").headers["Location"].endswith("/analytics")
-    assert client.get("/bookings/new").status_code == 403
+def test_there_is_no_manager_account(client):
+    response = client.post("/login", data={"university_id": "manager01", "password": "demo123",
+                                           "csrf_token": token(client)})
+    assert "The ID or password is not correct." in response.get_data(as_text=True)
+
+
+def test_admin_has_analytics_in_the_menu_and_others_do_not(client):
+    login(client, "admin01")
+    assert 'href="/analytics"' in client.get("/bookings").get_data(as_text=True)
+    client.post("/logout", data={"csrf_token": token(client, "/bookings")})
+    login(client, "staff01")
+    assert 'href="/analytics"' not in client.get("/bookings").get_data(as_text=True)
 
 
 def test_students_and_staff_cannot_open_analytics(client):
@@ -162,7 +170,7 @@ def test_students_and_staff_cannot_open_analytics(client):
 
 
 def test_analytics_page_charts_and_exports(client):
-    login(client, "manager01")
+    login(client, "admin01")
     page = client.get("/analytics").get_data(as_text=True)
     assert "Resource usage analytics" in page and "Underused resources" in page
     assert "u2100001" not in page and "Sample Student" not in page          # totals only, no people
@@ -178,15 +186,16 @@ def test_analytics_page_charts_and_exports(client):
 
 
 def test_analytics_periods(client):
-    login(client, "manager01")
+    login(client, "admin01")
     for period in ("to_date", "term", "30", "nonsense"):
         assert client.get(f"/analytics?period={period}").status_code == 200
 
 
-def test_manager_sees_how_many_are_flagged_but_only_admin_sees_who(client):
-    login(client, "manager01")
+def test_analytics_shows_how_many_are_flagged_not_who(client):
+    login(client, "admin01")
     page = client.get("/analytics").get_data(as_text=True)
-    assert "people with more than 2 no shows" in page and "Sample Student" not in page
+    assert "with more than 2 no shows" in page and "See who on Manage bookings" in page
+    assert "Sample Student" not in page                       # names stay on the admin bookings page
 
 
 def test_student_cannot_delete_or_edit_others(client):

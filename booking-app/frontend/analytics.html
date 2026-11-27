@@ -62,7 +62,7 @@
     <div>
       <h2>No show rate by resource type</h2>
       <ul class="list" style="font-size:14px">{% for n in no_shows %}<li><span>{{ n.resource_type }}</span><span class="{{ 'warn' if n.no_show_rate > 0.05 }}">{{ '%.1f'|format(n.no_show_rate * 100) }}% of {{ n.finished }}</span></li>{% else %}<li>No finished bookings yet.</li>{% endfor %}</ul>
-      <p class="foot" style="margin-top:8px">{{ flagged }} {{ 'person' if flagged == 1 else 'people' }} with more than {{ rules.no_show_flag_limit }} no shows {{ 'is' if flagged == 1 else 'are' }} flagged. {% if user.role == 'admin' %}<a href="{{ url_for('main.bookings') }}">See who on Manage bookings</a>.{% else %}Only the administrator can see who.{% endif %}</p>
+      <p class="foot" style="margin-top:8px">{{ flagged }} {{ 'person' if flagged == 1 else 'people' }} with more than {{ rules.no_show_flag_limit }} no shows {{ 'is' if flagged == 1 else 'are' }} flagged. <a href="{{ url_for('main.bookings') }}">See who on Manage bookings</a>.</p>
     </div>
     <div class="alert info" style="font-size:14px">
       <strong>Privacy of reports.</strong> Reports show totals by resource, course and time only. No names or IDs appear in charts or exports, and courses with fewer than {{ rules.min_group_size }} students booking are merged into "Other".

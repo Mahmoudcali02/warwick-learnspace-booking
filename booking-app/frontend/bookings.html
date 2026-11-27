@@ -99,5 +99,17 @@
     </tbody>
   </table>
 </div>
+{% if total %}
+<nav class="spread" aria-label="Pages" style="align-items:center">
+  <p class="foot">Showing {{ first }} to {{ first + rows|length - 1 }} of {{ '{:,}'.format(total) }}</p>
+  {% if pages > 1 %}
+  <div style="display:flex;gap:8px">
+    {% if page_no > 1 %}<a class="btn ghost small" href="{{ url_for('main.bookings', status=status, q=q, page=page_no - 1) }}">Previous</a>{% endif %}
+    <span class="foot">Page {{ page_no }} of {{ pages }}</span>
+    {% if page_no < pages %}<a class="btn ghost small" href="{{ url_for('main.bookings', status=status, q=q, page=page_no + 1) }}">Next</a>{% endif %}
+  </div>
+  {% endif %}
+</nav>
+{% endif %}
 <p class="foot">{% if user.role == 'admin' %}Only the administrator sees other people's bookings. Every change is written to the activity log.{% else %}You see only your own bookings. Cancelled bookings stay on record for planning reports.{% endif %}</p>
-{% endblock %}
+{% endblock %}  

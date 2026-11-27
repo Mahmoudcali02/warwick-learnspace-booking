@@ -88,8 +88,6 @@ def seed(db: Database, today: date | None = None, students: int = 160, rng_seed:
                              course_id=course_ids["MSc Applied AI"], password_hash=shared_hash),
         "staff": users.add("staff01", "Demo Staff", "demo.staff@example.ac.uk", "staff",
                            password_hash=shared_hash),
-        "manager": users.add("manager01", "Demo Manager", "demo.manager@example.ac.uk", "manager",
-                             password_hash=shared_hash),
         "admin": users.add("admin01", "Demo Admin", "demo.admin@example.ac.uk", "admin",
                            password_hash=shared_hash),
     }

@@ -135,3 +135,32 @@ def test_exports_contain_every_table_and_no_personal_columns(frame):
     assert "user_id" not in csv
     sheets = pd.read_excel(__import__("io").BytesIO(an.to_excel(tables)), sheet_name=None)
     assert set(sheets) == set(tables)
+
+
+# speed: one calculation shared by the page and its five charts
+def test_report_cache_builds_once_per_key():
+    cache, calls = an.ReportCache(), []
+    def build():
+        calls.append(1)
+        return "report"
+    assert cache.get(("term", 1), build) == "report"
+    assert cache.get(("term", 1), build) == "report"
+    assert len(calls) == 1                                   # the second call reused the first result
+    cache.get(("term", 2), build)                            # a new key, for example after a new booking
+    assert len(calls) == 2
+
+
+def test_report_cache_does_not_grow_without_limit():
+    cache = an.ReportCache(max_items=2)
+    for key in range(5):
+        cache.get(key, lambda: key)
+    assert len(cache) <= 2
+
+
+def test_heatmap_on_a_large_frame_is_quick():
+    import time
+    rows = [row(i, f"Room {i % 9}", "Completed", f"{23 + i % 5} {8 + i % 9:02d}:00", f"{23 + i % 5} {9 + i % 9:02d}:00",
+                user=i) for i in range(3000)]
+    big, started = an.to_frame(rows), time.perf_counter()
+    an.heatmap(big, 9, MON, FRI, RULES)
+    assert time.perf_counter() - started < 0.5                # the old loop took several seconds here
