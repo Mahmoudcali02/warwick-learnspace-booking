@@ -1,15 +1,44 @@
 {% extends "base.html" %}
-{% block title %}{{ 'My bookings' if user.role == 'student' else 'Manage bookings' }} · LearnSpace{% endblock %}
+{% block title %}{{ 'Manage bookings' if user.role == 'admin' else 'My bookings' }} · LearnSpace{% endblock %}
 {% block content %}
 <div class="spread">
   <div>
-    <h1>{{ 'My bookings' if user.role == 'student' else 'Manage bookings' }}</h1>
-    <p class="lead">{{ 'View, change or cancel your bookings.' if user.role == 'student' else 'Create, view, update and delete bookings across departments.' }}</p>
+    <h1>{{ 'Manage bookings' if user.role == 'admin' else 'My bookings' }}</h1>
+    <p class="lead">{{ 'View, update and delete bookings across every department.' if user.role == 'admin' else 'View, change or cancel your bookings.' }}</p>
   </div>
   {% if user.role in ['student', 'staff', 'admin'] %}
   <a class="btn" href="{{ url_for('main.search') }}">+ New booking</a>
   {% endif %}
 </div>
+
+{% if flagged %}
+<div class="alert error">
+  <h2 style="font-size:16px;margin-bottom:6px">Repeated no shows</h2>
+  These people have more than {{ flag_limit }} missed bookings without a card tap. Review them before they book again.
+  <ul class="list" style="margin-top:8px">
+    {% for f in flagged %}<li><span class="mono">{{ f.university_id|show_id }} · {{ f.full_name }}</span><span>{{ f.no_shows }} missed bookings</span></li>{% endfor %}
+  </ul>
+</div>
+{% elif user.role == 'admin' %}
+<div class="alert info">Repeated no shows: nobody has more than {{ flag_limit }} missed bookings.</div>
+{% endif %}
+{% if user.role == 'admin' %}
+<div class="card spread" style="align-items:center">
+  <div>
+    <h2 style="font-size:16px;margin-bottom:4px">Data retention</h2>
+    {% if retention_due %}{{ retention_due }} {{ 'person' if retention_due == 1 else 'people' }} graduated over a year ago. Their personal details should now be removed.
+    {% else %}Nobody is due. Personal details are removed one year after graduation.{% endif %}
+  </div>
+  <form method="post" action="{{ url_for('main.run_retention') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <button class="btn ghost" type="submit">Remove personal details now</button>
+  </form>
+</div>
+{% elif my_no_shows %}
+<div class="alert {{ 'error' if my_no_shows > flag_limit else 'info' }}">
+  You have missed {{ my_no_shows }} booking{{ 's' if my_no_shows > 1 }} without tapping your card. After {{ flag_limit }}, your account is flagged for review. Please cancel if you cannot come.
+</div>
+{% endif %}
 
 <div class="card spread" style="align-items:center">
   <nav class="tabs" aria-label="Filter by status">
@@ -31,7 +60,7 @@
     <caption class="sr-only">Bookings, newest first</caption>
     <thead><tr>
       <th scope="col">Booking</th><th scope="col">Resource</th><th scope="col">Date and time</th>
-      {% if user.role != 'student' %}<th scope="col">Booked by</th><th scope="col">Course</th>{% endif %}
+      {% if user.role == 'admin' %}<th scope="col">Booked by</th><th scope="col">Course</th>{% endif %}
       <th scope="col">Reason</th><th scope="col">Status</th><th scope="col" style="text-align:right">Actions</th>
     </tr></thead>
     <tbody>
@@ -40,10 +69,16 @@
         <td style="color:#4A5566">#{{ b.booking_id }}</td>
         <td style="font-weight:600">{{ b.resource_name }}</td>
         <td>{{ b.start_at.strftime('%a %d %b, %H:%M') }} to {{ b.end_at.strftime('%H:%M') }}</td>
-        {% if user.role != 'student' %}<td class="mono">{{ b.user_university_id|show_id }}</td><td>{{ b.course }}</td>{% endif %}
+        {% if user.role == 'admin' %}<td class="mono">{{ b.user_university_id|show_id }}</td><td>{{ b.course }}</td>{% endif %}
         <td>{{ b.reason }}</td>
-        <td><span class="chip {{ b.status }}">{{ b.status }}</span></td>
+        <td><span class="chip {{ b.status }}">{{ b.status }}</span>{% if b.checked_in_at %}<br><small>Checked in {{ b.checked_in_at.strftime('%H:%M') }}</small>{% endif %}</td>
         <td class="actions">
+          {% if b.booking_id in can_tap %}
+            <form method="post" action="{{ url_for('main.check_in', booking_id=b.booking_id) }}">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <button class="btn small" type="submit">Tap card<span class="sr-only"> to check in to booking {{ b.booking_id }}</span></button>
+            </form>
+          {% endif %}
           {% if perm.can_change(user, b) %}
             <a class="btn ghost small" href="{{ url_for('main.edit_booking', booking_id=b.booking_id) }}">Edit<span class="sr-only"> booking {{ b.booking_id }}</span></a>
             {% if b.status == 'Confirmed' %}
@@ -64,5 +99,5 @@
     </tbody>
   </table>
 </div>
-<p class="foot">{% if user.role == 'student' %}Students cancel rather than delete, so the record stays for planning reports.{% else %}Student IDs are partly hidden. Only administrators see full IDs, and every change is written to the activity log.{% endif %}</p>
+<p class="foot">{% if user.role == 'admin' %}Only the administrator sees other people's bookings. Every change is written to the activity log.{% else %}You see only your own bookings. Cancelled bookings stay on record for planning reports.{% endif %}</p>
 {% endblock %}

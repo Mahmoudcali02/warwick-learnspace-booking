@@ -4,7 +4,7 @@ from dataclasses import replace
 import pytest
 from werkzeug.security import check_password_hash
 
-from backend.repositories import BookingRepository, UserRepository
+from backend.repositories import BookingRepository, ResourceRepository, UserRepository
 
 from .conftest import NOW, at, make
 
@@ -91,3 +91,40 @@ def test_password_is_stored_as_hash(db):
 
 def test_masked_id(world):
     assert world["users"].get(world["ids"]["student"]).masked_id == "u21••••1"
+
+
+# who may book a resource
+def test_resource_audience_and_departments_are_read_back(world):
+    resources = ResourceRepository(world["db"])
+    lab, lecture, room = (resources.get(world["ids"][k]) for k in ("lab", "lecture", "room"))
+    assert lab.departments == ("WMG",) and lab.audience == "all"
+    assert lecture.audience == "staff" and lecture.departments == ()
+    assert room.departments == ()
+
+
+def test_user_department_comes_from_their_course(world):
+    assert world["get"]("student").department == "WMG"
+    assert world["get"]("student3").department == "Business School"
+    assert world["get"]("staff").department is None
+
+
+# check in
+def test_check_in_time_is_stored(world, repo):
+    new_id = repo.add(make(world), NOW)
+    assert repo.get(new_id).checked_in_at is None
+    repo.check_in(new_id, at("09:55"))
+    assert repo.get(new_id).checked_in_at == at("09:55")
+
+
+# data retention
+def test_anonymise_removes_personal_details_but_keeps_counts(world, repo):
+    users = UserRepository(world["db"])
+    booking = make(world)
+    new_id = repo.add(booking.__class__(**{**booking.__dict__, "notes": "my phone is 0770"}), NOW)
+    users.anonymise(world["ids"]["student"], NOW)
+    row = world["db"].one("SELECT university_id, full_name, email, password_hash, is_active, anonymised_at "
+                          "FROM users WHERE user_id = ?", (world["ids"]["student"],))
+    assert row["full_name"] == "Removed user" and "student" not in row["email"]
+    assert row["university_id"].startswith("removed") and row["is_active"] == 0 and row["anonymised_at"]
+    assert repo.get(new_id).notes == ""                     # free text could hold personal details
+    assert repo.get(new_id).course == "MSc Applied AI"      # course kept for the anonymous reports

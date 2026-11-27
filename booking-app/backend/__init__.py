@@ -17,11 +17,20 @@ def create_app(settings: Settings | None = None, clock=None) -> Flask:
                       BOOKING_CLOCK=clock or datetime.now,
                       SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax")
 
+    from .login import make_login
+    app.config["LOGIN"] = make_login(settings.login_mode)     # demo now, Warwick single sign on later
+
     from . import web
     web.init_app(app)
+
+    @app.cli.command("retention")
+    def retention_command():
+        """Remove personal details of people who graduated over a year ago. Schedule it to run daily."""
+        removed = web.get_retention().run()
+        print(f"Removed personal details of {len(removed)} graduates.")
 
     from .auth import bp as auth_bp
     from .routes import bp as main_bp
     app.register_blueprint(auth_bp)
     app.register_blueprint(main_bp)
-    return app  
+    return app

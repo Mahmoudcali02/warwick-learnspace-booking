@@ -1,0 +1,43 @@
+"""How people prove who they are, kept behind one small interface (the strategy pattern).
+
+The prototype uses DemoLogin: a university ID and a password checked against a salted hash.
+When Warwick IT connect the system to single sign on (ticket INC1590275), set BOOKING_LOGIN=university
+and nothing else in the app has to change, because every page only asks the strategy for a user.
+"""
+from werkzeug.security import check_password_hash
+
+
+class DemoLogin:
+    """University ID and password, checked against the hash stored in our own users table."""
+    name = "demo"
+    uses_form = True
+
+    def authenticate(self, request, users):
+        university_id = request.form.get("university_id", "").strip()
+        stored = users.password_hash(university_id)
+        if stored and check_password_hash(stored, request.form.get("password", "")):
+            return users.by_university_id(university_id)
+        return None
+
+
+class UniversityLogin:
+    """Warwick single sign on (Shibboleth, using SAML). The Shibboleth service provider in front of the
+    app sends the person to websignon.warwick.ac.uk, checks the answer, then passes their ID to the app
+    in REMOTE_USER. A browser cannot set REMOTE_USER, unlike a normal header, so it can be trusted.
+    The app never sees or stores the university password."""
+    name = "university"
+    uses_form = False
+    sign_on_url = "/Shibboleth.sso/Login?target=/login"
+
+    def authenticate(self, request, users):
+        identity = request.environ.get("REMOTE_USER", "").strip()
+        return users.by_university_id(identity) if identity else None
+
+
+STRATEGIES = {"demo": DemoLogin, "university": UniversityLogin}
+
+
+def make_login(mode: str):
+    if mode not in STRATEGIES:
+        raise ValueError(f"Unknown login mode {mode!r}. Use demo or university.")
+    return STRATEGIES[mode]()

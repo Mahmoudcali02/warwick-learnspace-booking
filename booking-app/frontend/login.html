@@ -3,6 +3,7 @@
 {% block content %}
 <div class="card login">
   <h1>Sign in</h1>
+  {% if strategy.uses_form %}
   <p class="lead">Use your university ID and password.</p>
   <form method="post" style="display:flex;flex-direction:column;gap:14px;margin-top:16px">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -15,5 +16,9 @@
     <code>u2100001</code> student, <code>staff01</code> staff, <code>manager01</code> resources manager,
     <code>admin01</code> administrator. All data is synthetic.
   </div>
+  {% else %}
+  <p class="lead">LearnSpace uses Warwick single sign on. Your password is checked by the university, never by this app.</p>
+  <a class="btn" style="margin-top:16px;display:inline-block" href="{{ strategy.sign_on_url }}">Sign in with your Warwick account</a>
+  {% endif %}
 </div>
 {% endblock %}

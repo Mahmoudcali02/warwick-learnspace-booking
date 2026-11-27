@@ -77,12 +77,12 @@ def test_student_search_shows_free_rooms(client):
 
 
 def test_full_clash_demo_flow(client):
-    """The live demo: clash, pick the alternative, see it confirmed, then cancel it."""
+    """The live demo: clash, pick a free time, see it confirmed, then cancel it."""
     login(client, "u2100001")
     form = {"resource_id": "1", "date": DEMO_DAY, "start": "10:00", "end": "12:00",
             "reason": "Group project work", "notes": "", "csrf_token": token(client, "/bookings/new?resource_id=1")}
     page = client.post("/bookings/new", data=form).get_data(as_text=True)
-    assert "Booking clash" in page and "Same resource, 11:00 to 13:00" in page
+    assert "Booking clash" in page and "Free alternatives" not in page
     form.update(start="11:00", end="13:00")
     page = client.post("/bookings/new", data=form, follow_redirects=True).get_data(as_text=True)
     booking_id = re.search(r"Booking #(\d+) confirmed", page).group(1)
@@ -91,22 +91,82 @@ def test_full_clash_demo_flow(client):
     assert f"Booking #{booking_id} cancelled." in page
 
 
+def test_search_hides_resources_the_student_may_not_book(client):
+    login(client, "u2100001")                       # the demo student is on MSc Applied AI, a WMG course
+    page = client.get(f"/search?type=Computer+lab&date={DEMO_DAY}&start=08:00&end=09:00").get_data(as_text=True)
+    assert "Computer Lab IMC 1.10" in page and "Computer Lab CS 0.03" not in page
+    page = client.get(f"/search?type=Lecture+room&date={DEMO_DAY}&start=08:00&end=09:00").get_data(as_text=True)
+    assert "Lecture Theatre L0.01" not in page        # staff only
+
+
+def test_student_taps_card_to_check_in(client):
+    login(client, "u2100001")
+    form = {"resource_id": "9", "date": "2026-11-23", "start": "09:00", "end": "10:00",     # Laptop loan, now
+            "reason": "Individual study", "notes": "", "csrf_token": token(client, "/bookings/new")}
+    page = client.post("/bookings/new", data=form, follow_redirects=True).get_data(as_text=True)
+    booking_id = re.search(r"Booking #(\d+) confirmed", page).group(1)
+    assert "Tap card" in page
+    page = client.post(f"/bookings/{booking_id}/check-in", data={"csrf_token": token(client, "/bookings")},
+                       follow_redirects=True).get_data(as_text=True)
+    assert "Checked in to Laptop loan." in page and "Checked in 09:00" in page
+
+
+def test_admin_sees_people_flagged_for_no_shows(client):
+    login(client, "admin01")
+    page = client.get("/bookings").get_data(as_text=True)
+    assert "These people have more than 2 missed bookings" in page      # the sample data has some
+
+
+def test_student_is_told_about_their_no_shows(client):
+    login(client, "u2100001")
+    assert "You have missed 1 booking without tapping your card." in client.get("/bookings").get_data(as_text=True)
+
+
+def test_admin_runs_data_retention(client):
+    login(client, "admin01")
+    page = client.get("/bookings").get_data(as_text=True)
+    assert "Data retention" in page
+    page = client.post("/admin/retention", data={"csrf_token": token(client, "/bookings")},
+                       follow_redirects=True).get_data(as_text=True)
+    assert re.search(r"Removed personal details of \d+ people who graduated over a year ago", page)
+
+
+def test_only_admin_can_run_data_retention(client):
+    login(client, "staff01")
+    assert client.post("/admin/retention", data={"csrf_token": token(client, "/bookings")}).status_code == 403
+
+
+def test_university_login_mode_signs_in_from_the_sign_on_server(db_file, tmp_path):
+    copy = str(tmp_path / "sso.db")
+    shutil.copy(db_file, copy)
+    app = create_app(Settings(database=copy, secret_key="test", login_mode="university"), clock=lambda: CLOCK)
+    sso = app.test_client()
+    response = sso.get("/login", environ_base={"REMOTE_USER": "u2100001"})
+    assert response.status_code == 302 and response.headers["Location"] == "/"
+    page = sso.get("/login").get_data(as_text=True)          # a new visitor without a sign on identity
+    assert "Sign in with your Warwick account" in page and 'name="password"' not in page
+
+
 def test_student_cannot_delete_or_edit_others(client):
     login(client, "u2100001")
     assert client.get("/bookings/1/delete").status_code == 403
     assert client.get("/bookings/1/edit").status_code == 403     # booking 1 is another student's
 
 
-def test_staff_sees_masked_ids_and_admin_sees_full(client):
+def test_staff_never_see_student_records_but_admin_does(client):
     login(client, "staff01")
-    assert "••••" in client.get("/bookings").get_data(as_text=True)
+    page = client.get("/bookings").get_data(as_text=True)
+    assert "Booked by" not in page and "No bookings match these filters." in page
+    assert client.get("/bookings/1/edit").status_code == 403
+    assert client.get("/bookings/1/delete").status_code == 403
     client.post("/logout", data={"csrf_token": token(client, "/bookings")})
     login(client, "admin01")
-    assert "••••" not in client.get("/bookings").get_data(as_text=True)
+    page = client.get("/bookings").get_data(as_text=True)
+    assert "Booked by" in page and "••••" not in page        # admin sees full IDs
 
 
-def test_staff_edit_and_delete(client):
-    login(client, "staff01")
+def test_admin_edit_and_delete(client):
+    login(client, "admin01")
     response = client.post("/bookings/1/edit", data={
         "resource_id": "1", "date": DEMO_DAY, "start": "10:00", "end": "11:00", "reason": "Other",
         "notes": "Checked", "status": "Confirmed", "csrf_token": token(client, "/bookings")},
@@ -119,7 +179,7 @@ def test_staff_edit_and_delete(client):
 
 
 def test_bookings_filters(client):
-    login(client, "staff01")
+    login(client, "admin01")
     page = client.get("/bookings?status=Cancelled").get_data(as_text=True)
     assert "chip Confirmed" not in page and "chip Cancelled" in page
     page = client.get("/bookings?q=Laptop").get_data(as_text=True)

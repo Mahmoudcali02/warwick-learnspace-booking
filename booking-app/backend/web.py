@@ -1,12 +1,13 @@
 """Glue between Flask and the service layer: one database per request, login, roles and CSRF."""
 import secrets
+from datetime import date
 from functools import wraps
 
 from flask import abort, current_app, g, redirect, render_template, request, session, url_for
 
 from .database import Database
 from .repositories import (AuditRepository, BookingRepository, ResourceRepository, UserRepository)
-from .services import BookingService
+from .services import BookingService, RetentionService
 
 
 def get_db() -> Database:
@@ -19,9 +20,17 @@ def get_service() -> BookingService:
     if "service" not in g:
         db = get_db()
         settings = current_app.config["BOOKING_SETTINGS"]
+        first, last = db.get_meta("term_start"), db.get_meta("term_end")
+        term = (date.fromisoformat(first), date.fromisoformat(last)) if first and last else None
         g.service = BookingService(BookingRepository(db), ResourceRepository(db), UserRepository(db),
-                                   AuditRepository(db), settings.rules, current_app.config["BOOKING_CLOCK"])
+                                   AuditRepository(db), settings.rules, current_app.config["BOOKING_CLOCK"],
+                                   term)
     return g.service
+
+
+def get_retention() -> RetentionService:
+    return RetentionService(UserRepository(get_db()), current_app.config["BOOKING_SETTINGS"].rules,
+                            current_app.config["BOOKING_CLOCK"])
 
 
 def current_user():
@@ -66,6 +75,12 @@ def init_app(app) -> None:
         db = g.pop("db", None)
         if db is not None:
             db.close()
+
+    @app.before_request
+    def close_past_bookings():
+        """Turn missed check ins into no shows before any page is shown."""
+        if request.endpoint and request.endpoint != "static":
+            get_service().close_past_bookings()
 
     @app.before_request
     def check_csrf():

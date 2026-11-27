@@ -14,8 +14,8 @@
     </select>
   </label>
   <label>Date <input type="date" name="date" value="{{ form.date }}" required></label>
-  <label>From <input type="time" name="start" value="{{ form.start }}" step="1800" min="08:00" max="18:00" required></label>
-  <label>To <input type="time" name="end" value="{{ form.end }}" step="1800" min="08:00" max="18:00" required></label>
+  <label>From <input type="time" name="start" value="{{ form.start }}" step="1800" required></label>
+  <label>To <input type="time" name="end" value="{{ form.end }}" step="1800" required></label>
   <label>Minimum capacity
     <select name="capacity">
       {% for v, text in [('0','Any'),('2','2 or more'),('5','5 or more'),('10','10 or more')] %}
@@ -32,12 +32,12 @@
     {% if error %}
       <div class="alert error" role="alert">{{ error }}</div>
     {% else %}
-      <h2 style="margin:0">{{ results|length }} free on {{ start.strftime('%a %d %b') }}, {{ form.start }} to {{ form.end }}</h2>
+      <div class="spread"><h2 style="margin:0">{{ results|length }} free on {{ start.strftime('%a %d %b') }}, {{ form.start }} to {{ form.end }}</h2></div>
       {% for res, strip in results %}
       <article class="card result">
         <div style="min-width:220px">
           <h3>{{ res.name }}</h3>
-          <p>{{ res.location }} · Capacity {{ res.capacity }}{% if res.units > 1 %} · {{ res.units }} units{% endif %}{% if res.accessible %} · Step free{% endif %}</p>
+          <p>{{ res.location }} · Capacity {{ res.capacity }}{% if res.units > 1 %} · {{ res.units }} units{% endif %}{% if res.features %} · {{ res.features }}{% endif %}{% if res.accessible %} · Step free{% endif %}{% if res.audience != 'all' %} · {{ res.audience|capitalize }} only{% endif %}{% if res.departments %} · {{ res.departments|join(', ') }} students{% endif %}</p>
         </div>
         <div style="display:flex;align-items:center;gap:10px">
           <div class="strip" role="img" aria-label="Free hours: {% for s in strip if s.free %}{{ s.hour }} {% endfor %}">
@@ -49,7 +49,7 @@
       {% else %}
       <div class="card">Nothing is free for that time. Try a different time or another resource type.</div>
       {% endfor %}
-      <p class="legend"><span><i style="background:#2F7D5B"></i>Free</span><span><i style="background:#C7D0DA"></i>Booked</span><span>Bars show 08:00 to 18:00 in hourly slots</span></p>
+      <p class="legend"><span><i style="background:#2F7D5B"></i>Free</span><span><i style="background:#C7D0DA"></i>Booked</span><span>Bars show the opening hours in hourly slots</span></p>
     {% endif %}
   </section>
 
@@ -64,7 +64,7 @@
     </div>
     <div class="alert info">
       <h2 style="font-size:16px;margin-bottom:6px">Fair use</h2>
-      Each student can hold up to {{ rules.weekly_hours_limit }} hours of bookings per week, up to {{ rules.max_days_ahead }} days ahead, so spaces stay available across all courses.
+      Each person can hold up to {{ rules.max_bookings_per_resource }} upcoming bookings for each resource, up to {{ rules.max_days_ahead }} days ahead, so no one can block out a whole resource.
     </div>
   </aside>
 </div>

@@ -25,7 +25,9 @@ CREATE TABLE IF NOT EXISTS users (
     role_id       INTEGER NOT NULL REFERENCES roles(role_id),
     course_id     INTEGER REFERENCES courses(course_id),
     password_hash TEXT NOT NULL,
-    is_active     INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1))
+    is_active     INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1)),
+    graduated_on  TEXT,                 -- personal details are removed one year after this date
+    anonymised_at TEXT                  -- when the personal details were removed
 );
 
 CREATE TABLE IF NOT EXISTS resource_types (
@@ -42,7 +44,16 @@ CREATE TABLE IF NOT EXISTS resources (
     capacity      INTEGER NOT NULL CHECK (capacity > 0),
     units         INTEGER NOT NULL DEFAULT 1 CHECK (units > 0),
     accessible    INTEGER NOT NULL DEFAULT 1 CHECK (accessible IN (0, 1)),
-    is_active     INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1))
+    is_active     INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1)),
+    audience      TEXT NOT NULL DEFAULT 'all' CHECK (audience IN ('all', 'students', 'staff'))
+);
+
+-- A resource with rows here can only be booked by students whose course is in one of these
+-- departments. A resource with no rows is open to every department.
+CREATE TABLE IF NOT EXISTS resource_access (
+    resource_id   INTEGER NOT NULL REFERENCES resources(resource_id) ON DELETE CASCADE,
+    department_id INTEGER NOT NULL REFERENCES departments(department_id),
+    PRIMARY KEY (resource_id, department_id)
 );
 
 CREATE TABLE IF NOT EXISTS booking_statuses (
@@ -67,6 +78,7 @@ CREATE TABLE IF NOT EXISTS bookings (
     notes       TEXT NOT NULL DEFAULT '',
     created_at  TEXT NOT NULL,
     updated_at  TEXT NOT NULL,
+    checked_in_at TEXT,                   -- set when the person taps their card. Empty means not yet.
     CHECK (end_at > start_at)
 );
 
@@ -74,8 +86,9 @@ CREATE INDEX IF NOT EXISTS idx_bookings_resource_time ON bookings(resource_id, s
 
 CREATE TABLE IF NOT EXISTS audit_log (
     audit_id   INTEGER PRIMARY KEY,
-    actor_id   INTEGER NOT NULL REFERENCES users(user_id),
-    action     TEXT NOT NULL CHECK (action IN ('create', 'update', 'cancel', 'delete')),
+    actor_id   INTEGER REFERENCES users(user_id),      -- empty when the system made the change itself
+    action     TEXT NOT NULL CHECK (action IN ('create', 'update', 'cancel', 'delete', 'check_in',
+                                               'no_show', 'complete')),
     booking_id INTEGER NOT NULL,
     details    TEXT NOT NULL DEFAULT '',
     at         TEXT NOT NULL

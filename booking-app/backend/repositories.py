@@ -9,7 +9,7 @@ from .models import Booking, Resource, User, to_dt, to_text
 _BOOKING_SELECT = """
     SELECT b.booking_id, b.user_id, b.resource_id, s.name AS status, r.name AS reason,
            b.start_at, b.end_at, b.notes, res.name AS resource_name,
-           u.university_id, COALESCE(c.name, 'Staff') AS course
+           u.university_id, COALESCE(c.name, 'Staff') AS course, b.checked_in_at
     FROM bookings b
     JOIN booking_statuses s ON s.status_id = b.status_id
     JOIN booking_reasons r  ON r.reason_id = b.reason_id
@@ -22,7 +22,8 @@ _BOOKING_SELECT = """
 def _row_to_booking(row) -> Booking:
     return Booking(row["booking_id"], row["user_id"], row["resource_id"], row["status"],
                    row["reason"], to_dt(row["start_at"]), to_dt(row["end_at"]), row["notes"],
-                   row["resource_name"], row["university_id"], row["course"])
+                   row["resource_name"], row["university_id"], row["course"],
+                   to_dt(row["checked_in_at"]) if row["checked_in_at"] else None)
 
 
 class ReferenceRepository:
@@ -66,8 +67,9 @@ class UserRepository:
     def _select(self, where: str, params) -> User | None:
         row = self.db.one(
             "SELECT u.user_id, u.university_id, u.full_name, u.email, ro.name AS role, "
-            "c.name AS course FROM users u JOIN roles ro ON ro.role_id = u.role_id "
-            f"LEFT JOIN courses c ON c.course_id = u.course_id WHERE {where} AND u.is_active = 1",
+            "c.name AS course, d.name AS department FROM users u JOIN roles ro ON ro.role_id = u.role_id "
+            "LEFT JOIN courses c ON c.course_id = u.course_id "
+            f"LEFT JOIN departments d ON d.department_id = c.department_id WHERE {where} AND u.is_active = 1",
             params)
         return User(**dict(row)) if row else None
 
@@ -76,6 +78,26 @@ class UserRepository:
 
     def by_university_id(self, university_id: str) -> User | None:
         return self._select("u.university_id = ?", (university_id,))
+
+    def set_graduated(self, user_id: int, on) -> None:
+        with self.db.transaction():
+            self.db.execute("UPDATE users SET graduated_on = ? WHERE user_id = ?", (on.isoformat(), user_id))
+
+    def due_for_anonymising(self, graduated_by) -> list:
+        """People who graduated on or before this date and still hold personal details."""
+        return [r[0] for r in self.db.query(
+            "SELECT user_id FROM users WHERE graduated_on IS NOT NULL AND graduated_on <= ? "
+            "AND anonymised_at IS NULL ORDER BY user_id", (graduated_by.isoformat(),))]
+
+    def anonymise(self, user_id: int, now: datetime) -> None:
+        """Remove everything that identifies the person. Their bookings stay, linked to an anonymous
+        account with their course, so the usage and fairness reports keep their totals."""
+        with self.db.transaction():
+            self.db.execute(
+                "UPDATE users SET university_id = 'removed' || user_id, full_name = 'Removed user', "
+                "email = 'removed' || user_id || '@example.invalid', password_hash = '!', is_active = 0, "
+                "anonymised_at = ? WHERE user_id = ?", (to_text(now), user_id))
+            self.db.execute("UPDATE bookings SET notes = '' WHERE user_id = ?", (user_id,))
 
     def password_hash(self, university_id: str) -> str | None:
         row = self.db.one("SELECT password_hash FROM users WHERE university_id = ? AND is_active = 1",
@@ -88,23 +110,34 @@ class ResourceRepository:
         self.db = db
 
     def add(self, name, type_name, department_id, location, capacity,
-            units=1, accessible=True) -> int:
+            units=1, accessible=True, audience="all") -> int:
         with self.db.transaction():
             return self.db.execute(
-                "INSERT INTO resources(name, type_id, department_id, location, capacity, units, accessible) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                "INSERT INTO resources(name, type_id, department_id, location, capacity, units, accessible, "
+                "audience) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                 (name, self.db.lookup_id("resource_types", type_name), department_id,
-                 location, capacity, units, int(accessible))).lastrowid
+                 location, capacity, units, int(accessible), audience)).lastrowid
+
+    def restrict(self, resource_id: int, department_ids: list) -> None:
+        """Only students on courses in these departments may book this resource."""
+        with self.db.transaction():
+            self.db.conn.executemany("INSERT OR IGNORE INTO resource_access(resource_id, department_id) "
+                                     "VALUES (?, ?)", [(resource_id, d) for d in department_ids])
 
     def _rows(self, where: str = "1 = 1", params=()) -> list:
         rows = self.db.query(
             "SELECT r.resource_id, r.name, t.name AS type_name, d.name AS department, r.location, "
-            "r.capacity, r.units, r.accessible, r.is_active FROM resources r "
-            "JOIN resource_types t ON t.type_id = r.type_id "
+            "r.capacity, r.units, r.accessible, r.is_active, r.audience, "
+            "(SELECT GROUP_CONCAT(ad.name, '|') FROM resource_access ra "
+            " JOIN departments ad ON ad.department_id = ra.department_id "
+            " WHERE ra.resource_id = r.resource_id) AS departments "
+            "FROM resources r JOIN resource_types t ON t.type_id = r.type_id "
             "JOIN departments d ON d.department_id = r.department_id "
             f"WHERE {where} ORDER BY r.name", params)
         return [Resource(**{**dict(r), "accessible": bool(r["accessible"]),
-                            "is_active": bool(r["is_active"])}) for r in rows]
+                            "is_active": bool(r["is_active"]),
+                            "departments": tuple(sorted(r["departments"].split("|"))) if r["departments"] else ()})
+                for r in rows]
 
     def get(self, resource_id: int) -> Resource | None:
         found = self._rows("r.resource_id = ?", (resource_id,))
@@ -180,6 +213,37 @@ class BookingRepository:
             if self.db.execute("DELETE FROM bookings WHERE booking_id = ?", (booking_id,)).rowcount == 0:
                 raise KeyError(f"Booking {booking_id} not found")
 
+    def check_in(self, booking_id: int, at: datetime) -> None:
+        with self.db.transaction():
+            self.db.execute("UPDATE bookings SET checked_in_at = ?, updated_at = ? WHERE booking_id = ?",
+                            (to_text(at), to_text(at), booking_id))
+
+    def confirmed_needing_close(self, no_show_cutoff: datetime, now: datetime) -> tuple:
+        """Confirmed bookings with no check in that started before the cutoff (no shows),
+        and checked in bookings that have ended (completed)."""
+        base = _BOOKING_SELECT + " WHERE s.name = 'Confirmed' AND "
+        missed = self.db.query(base + "b.checked_in_at IS NULL AND b.start_at <= ?", (to_text(no_show_cutoff),))
+        done = self.db.query(base + "b.checked_in_at IS NOT NULL AND b.end_at <= ?", (to_text(now),))
+        return [_row_to_booking(r) for r in missed], [_row_to_booking(r) for r in done]
+
+    def set_status(self, booking_ids: list, status: str, now: datetime) -> None:
+        with self.db.transaction():
+            self.db.conn.executemany(
+                "UPDATE bookings SET status_id = ?, updated_at = ? WHERE booking_id = ?",
+                [(self.db.lookup_id("booking_statuses", status), to_text(now), i) for i in booking_ids])
+
+    def no_show_counts(self, more_than: int) -> list:
+        """People with more than this many no shows, worst first."""
+        return [dict(r) for r in self.db.query(
+            "SELECT u.user_id, u.university_id, u.full_name, COUNT(*) AS no_shows FROM bookings b "
+            "JOIN booking_statuses s ON s.status_id = b.status_id JOIN users u ON u.user_id = b.user_id "
+            "WHERE s.name = 'No show' AND u.is_active = 1 GROUP BY u.user_id HAVING COUNT(*) > ? "
+            "ORDER BY no_shows DESC, u.university_id", (more_than,))]
+
+    def no_show_count(self, user_id: int) -> int:
+        return self.db.one("SELECT COUNT(*) FROM bookings b JOIN booking_statuses s USING (status_id) "
+                           "WHERE s.name = 'No show' AND b.user_id = ?", (user_id,))[0]
+
     def holding_overlaps(self, resource_id, start, end, exclude_id=None) -> list:
         """Confirmed bookings on this resource that overlap the time range."""
         sql = (_BOOKING_SELECT + " WHERE b.resource_id = ? AND s.holds_slot = 1 "
@@ -211,13 +275,14 @@ class AuditRepository:
     def __init__(self, db: Database):
         self.db = db
 
-    def record(self, actor_id: int, action: str, booking_id: int, details: str, now: datetime) -> None:
+    def record(self, actor_id: int | None, action: str, booking_id: int, details: str, now: datetime) -> None:
+        """actor_id None means the system made the change, for example an automatic no show."""
         with self.db.transaction():
             self.db.execute("INSERT INTO audit_log(actor_id, action, booking_id, details, at) "
                             "VALUES (?, ?, ?, ?, ?)", (actor_id, action, booking_id, details, to_text(now)))
 
     def for_booking(self, booking_id: int) -> list:
         return [dict(r) for r in self.db.query(
-            "SELECT a.action, a.details, a.at, u.full_name AS actor FROM audit_log a "
-            "JOIN users u ON u.user_id = a.actor_id WHERE a.booking_id = ? ORDER BY a.audit_id",
+            "SELECT a.action, a.details, a.at, COALESCE(u.full_name, 'System') AS actor FROM audit_log a "
+            "LEFT JOIN users u ON u.user_id = a.actor_id WHERE a.booking_id = ? ORDER BY a.audit_id",
             (booking_id,))]

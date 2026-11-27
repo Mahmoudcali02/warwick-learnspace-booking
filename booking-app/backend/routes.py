@@ -5,10 +5,10 @@ from flask import Blueprint, abort, current_app, flash, redirect, render_templat
 
 from .config import REASONS, RESOURCE_TYPES, STATUSES
 from .models import Booking
-from .repositories import AuditRepository, BookingRepository, ResourceRepository, UserRepository
-from .services import (REPORT_ROLES, STAFF_ROLES, BookingError, PermissionDenied, allowed_statuses,
+from .repositories import AuditRepository, BookingRepository, ResourceRepository
+from .services import (ADMIN, BOOKER_ROLES, REPORT_ROLES, BookingError, PermissionDenied, allowed_statuses,
                        can_change, can_see_full_ids, can_view_all)
-from .web import current_user, get_db, get_service, login_required, roles_required
+from .web import current_user, get_db, get_retention, get_service, login_required, roles_required
 
 bp = Blueprint("main", __name__)
 
@@ -57,7 +57,8 @@ def search():
         error = "Please choose a valid date and a start time before the end time."
     else:
         capacity = int(form["capacity"]) if form["capacity"].isdigit() else 0
-        results = get_service().find_available(start, end, form["type"] or None, capacity, form["accessible"])
+        results = get_service().find_available(start, end, form["type"] or None, capacity, form["accessible"],
+                                               user=current_user())
     upcoming = BookingRepository(get_db()).search(status="Confirmed", user_id=current_user().user_id,
                                                   start=now())[::-1][:4]
     return render_template("search.html", form=form, results=results, error=error, types=RESOURCE_TYPES,
@@ -70,14 +71,20 @@ def bookings():
     user = current_user()
     status = request.args.get("status") if request.args.get("status") in STATUSES else None
     text = request.args.get("q", "")[:60]
-    rows = get_service().list_for(user, status=status, text=text)
+    service = get_service()
+    rows = service.list_for(user, status=status, text=text)
     owner = None if can_view_all(user) else user.user_id
-    counts = {s: len(get_service().bookings.search(status=s, user_id=owner)) for s in STATUSES}
-    return render_template("bookings.html", rows=rows, status=status, q=text, counts=counts, statuses=STATUSES)
+    counts = {s: len(service.bookings.search(status=s, user_id=owner)) for s in STATUSES}
+    can_tap = {b.booking_id for b in rows if service.can_check_in_now(user, b)}
+    flagged = service.flagged_users() if user.role == ADMIN else []
+    retention_due = len(get_retention().due()) if user.role == ADMIN else 0
+    return render_template("bookings.html", rows=rows, status=status, q=text, counts=counts, statuses=STATUSES,
+                           can_tap=can_tap, flagged=flagged, my_no_shows=service.no_show_count(user.user_id),
+                           flag_limit=service.rules.no_show_flag_limit, retention_due=retention_due)
 
 
-def _form_context(resource_id, day, start, end, reason, notes, owner_uid="", errors=None,
-                  alternatives=None, booking=None, status=None, history=None):
+def _form_context(resource_id, day, start, end, reason, notes, errors=None,
+                  booking=None, status=None, history=None):
     """Everything the booking form page needs, including the day timeline for the chosen room."""
     service = get_service()
     resource = ResourceRepository(get_db()).get(resource_id) if resource_id else None
@@ -88,22 +95,21 @@ def _form_context(resource_id, day, start, end, reason, notes, owner_uid="", err
             hour = parse_dt(day, slot["hour"])
             slot["mine"] = bool(end_dt and hour < end_dt and hour + timedelta(hours=1) > start_dt)
             timeline.append(slot)
-    return dict(resource=resource, resources=ResourceRepository(get_db()).active(), day=day, start=start,
-                end=end, reason=reason, notes=notes, owner_uid=owner_uid, errors=errors or [],
-                alternatives=alternatives, booking=booking, reasons=REASONS, timeline=timeline,
+    resources = service.bookable_by(current_user(), ResourceRepository(get_db()).active())
+    return dict(resource=resource, resources=resources, day=day, start=start,
+                end=end, reason=reason, notes=notes, errors=errors or [], booking=booking, reasons=REASONS, timeline=timeline,
                 status=status, statuses=allowed_statuses(current_user()), history=history or [])
 
 
 @bp.route("/bookings/new", methods=["GET", "POST"])
-@roles_required("student", *STAFF_ROLES)
+@roles_required(*BOOKER_ROLES)
 def new_booking():
     user, src = current_user(), (request.form if request.method == "POST" else request.args)
     resource_id = src.get("resource_id", type=int)
     day = src.get("date", (now().date() + timedelta(days=1)).isoformat())
     start, end = src.get("start", "10:00"), src.get("end", "12:00")
     reason, notes = src.get("reason", REASONS[0]), src.get("notes", "")[:300]
-    owner_uid = src.get("owner_uid", "").strip()
-    errors, alternatives = [], None
+    errors = []
     if request.method == "POST":
         start_dt, end_dt = parse_dt(day, start), parse_dt(day, end)
         if not resource_id:
@@ -112,27 +118,22 @@ def new_booking():
             errors.append("Please enter a valid date and times.")
         if reason not in REASONS:
             errors.append("Please choose a reason from the list.")
-        owner = user
-        if user.role in STAFF_ROLES and owner_uid:
-            owner = UserRepository(get_db()).by_university_id(owner_uid)
-            if owner is None:
-                errors.append("No active user has that university ID.")
         if not errors:
             try:
-                new_id = get_service().create(user, Booking(None, owner.user_id, resource_id, "Confirmed",
+                new_id = get_service().create(user, Booking(None, user.user_id, resource_id, "Confirmed",
                                                             reason, start_dt, end_dt, notes))
                 flash(f"Booking #{new_id} confirmed.", "success")
                 return redirect(url_for("main.bookings"))
             except BookingError as err:
-                errors, alternatives = err.messages, err.alternatives
+                errors = err.messages
             except PermissionDenied as err:
                 errors.append(str(err))
     return render_template("booking_form.html", **_form_context(
-        resource_id, day, start, end, reason, notes, owner_uid, errors, alternatives))
+        resource_id, day, start, end, reason, notes, errors))
 
 
 def _history(booking_id):
-    if current_user().role in REPORT_ROLES:
+    if current_user().role == ADMIN:
         return AuditRepository(get_db()).for_booking(booking_id)
     return []
 
@@ -158,7 +159,7 @@ def edit_booking(booking_id):
     resource_id, day, start, end = f.get("resource_id", type=int), f.get("date", ""), f.get("start", ""), f.get("end", "")
     reason, notes, status = f.get("reason", ""), f.get("notes", "")[:300], f.get("status", booking.status)
     start_dt, end_dt = parse_dt(day, start), parse_dt(day, end)
-    errors, alternatives = [], None
+    errors = []
     if start_dt is None or end_dt is None:
         errors.append("Please enter a valid date and times.")
     if reason not in REASONS:
@@ -171,11 +172,11 @@ def edit_booking(booking_id):
             flash(f"Booking #{booking_id} updated.", "success")
             return redirect(url_for("main.bookings"))
         except BookingError as err:
-            errors, alternatives = err.messages, err.alternatives
+            errors = err.messages
         except PermissionDenied as err:
             errors.append(str(err))
     return render_template("booking_form.html", **_form_context(
-        resource_id, day, start, end, reason, notes, errors=errors, alternatives=alternatives,
+        resource_id, day, start, end, reason, notes, errors=errors,
         booking=booking, status=status, history=_history(booking_id)))
 
 
@@ -194,8 +195,33 @@ def cancel_booking(booking_id):
     return redirect(url_for("main.bookings"))
 
 
+@bp.route("/bookings/<int:booking_id>/check-in", methods=["POST"])
+@login_required
+def check_in(booking_id):
+    """The Tap card button. A card reader at the door would call the same service method."""
+    try:
+        booking = get_service().check_in(current_user(), booking_id)
+        flash(f"Checked in to {booking.resource_name}.", "success")
+    except KeyError:
+        abort(404)
+    except PermissionDenied:
+        abort(403)
+    except BookingError as err:
+        flash(" ".join(err.messages), "error")
+    return redirect(url_for("main.bookings"))
+
+
+@bp.route("/admin/retention", methods=["POST"])
+@roles_required(ADMIN)
+def run_retention():
+    removed = get_retention().run()
+    flash(f"Removed personal details of {len(removed)} people who graduated over a year ago. "
+          "Their bookings stay as anonymous records for the reports.", "success")
+    return redirect(url_for("main.bookings"))
+
+
 @bp.route("/bookings/<int:booking_id>/delete", methods=["GET", "POST"])
-@roles_required(*STAFF_ROLES)
+@roles_required(ADMIN)
 def delete_booking(booking_id):
     service = get_service()
     try:

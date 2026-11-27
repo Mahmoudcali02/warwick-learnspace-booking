@@ -21,6 +21,7 @@ class User:
     email: str
     role: str
     course: str | None = None
+    department: str | None = None     # the department of the student's course. None for staff.
 
     @property
     def masked_id(self) -> str:
@@ -40,6 +41,8 @@ class Resource:
     units: int = 1
     accessible: bool = True
     is_active: bool = True
+    audience: str = "all"             # all, students or staff
+    departments: tuple = ()           # departments whose students may book it. Empty means everyone.
 
 
 @dataclass
@@ -55,6 +58,7 @@ class Booking:
     resource_name: str = ""          # filled in when read from the database
     user_university_id: str = ""
     course: str = ""
+    checked_in_at: datetime | None = None
 
     @property
     def hours(self) -> float:

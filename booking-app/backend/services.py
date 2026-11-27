@@ -2,7 +2,7 @@
 
 Routes call this layer and never touch SQL. Each rule is a small function so it can be tested alone.
 """
-from dataclasses import dataclass, field, replace
+from dataclasses import replace
 from datetime import datetime, timedelta
 from typing import Callable
 
@@ -11,50 +11,48 @@ from .models import Booking, Resource, User
 from .repositories import AuditRepository, BookingRepository, ResourceRepository, UserRepository
 
 CONFIRMED, CANCELLED = "Confirmed", "Cancelled"
-STAFF_ROLES = {"staff", "admin"}
-REPORT_ROLES = {"staff", "manager", "admin"}
+ADMIN = "admin"
+BOOKER_ROLES = {"student", "staff", "admin"}    # managers only read reports
+REPORT_ROLES = {"manager", "admin"}             # aggregated analytics, never individual records
 
 
 class BookingError(Exception):
     """A booking broke one or more rules. Holds every message, not just the first."""
 
-    def __init__(self, messages: list, alternatives=None):
+    def __init__(self, messages: list):
         super().__init__("; ".join(messages))
         self.messages = messages
-        self.alternatives = alternatives
 
 
 class PermissionDenied(Exception):
     pass
 
 
-@dataclass
-class Alternatives:
-    same_resource: list = field(default_factory=list)     # (start, end) pairs
-    other_resources: list = field(default_factory=list)   # Resource objects
-
-
 # Step 4: pure rule functions
-def check_times(start: datetime, end: datetime, rules: Rules) -> list:
+def check_times(start: datetime, end: datetime, rules: Rules, type_name=None, in_term=True) -> list:
     if end <= start:
         return ["The end time must be after the start time."]
     errors = []
-    if start.date() != end.date():
+    midnight = start.replace(hour=0, minute=0)
+    opens, closes = rules.opening(type_name, in_term)
+    if end > midnight + timedelta(days=1):           # ending at midnight still counts as the same day
         errors.append("A booking must start and end on the same day.")
-    if start.time() < rules.open_time or end.time() > rules.close_time:
-        errors.append(f"Bookings must be between {rules.open_time:%H:%M} and {rules.close_time:%H:%M}.")
+    elif start < midnight + timedelta(hours=opens) or end > midnight + timedelta(hours=closes):
+        errors.append(f"Bookings for this resource must be between {opens:02d}:00 and {closes:02d}:00.")
     if start.minute % rules.slot_minutes or end.minute % rules.slot_minutes:
         errors.append(f"Times must be on the {rules.slot_minutes} minute mark.")
-    if end - start > timedelta(hours=rules.max_duration_hours):
-        errors.append(f"A single booking can last at most {rules.max_duration_hours} hours.")
+    if end - start < timedelta(hours=rules.min_hours):
+        errors.append(f"A booking must last at least {rules.min_hours:g} hour.")
+    elif end - start > timedelta(hours=rules.longest(type_name)):
+        errors.append(f"A booking for this resource can last at most {rules.longest(type_name):g} hours.")
     return errors
 
 
 def check_window(start: datetime, now: datetime, role: str, rules: Rules) -> list:
     if start < now:
         return ["Bookings cannot be made in the past."]
-    if role == "student" and start > now + timedelta(days=rules.max_days_ahead):
-        return [f"Students can book up to {rules.max_days_ahead} days ahead."]
+    if role != "admin" and start > now + timedelta(days=rules.max_days_ahead):
+        return [f"Bookings can be made up to {rules.max_days_ahead} days ahead."]
     return []
 
 
@@ -67,13 +65,14 @@ def week_bounds(moment: datetime) -> tuple:
     return monday, monday + timedelta(days=7)
 
 
-# Step 5: permissions
+# Step 5: permissions (updated after the stakeholder interview)
 def can_view_all(user: User) -> bool:
-    return user.role in REPORT_ROLES
+    """Only the administrator sees individual records belonging to other people."""
+    return user.role == ADMIN
 
 
 def can_delete(user: User) -> bool:
-    return user.role in STAFF_ROLES
+    return user.role == ADMIN
 
 
 def can_view_analytics(user: User) -> bool:
@@ -81,17 +80,53 @@ def can_view_analytics(user: User) -> bool:
 
 
 def can_see_full_ids(user: User) -> bool:
-    return user.role == "admin"
+    return user.role == ADMIN
+
+
+def access_problem(user: User, resource: Resource) -> str | None:
+    """Why this person may not book this resource, or None when they may.
+    The administrator may book anything."""
+    if user.role == ADMIN:
+        return None
+    if resource.audience == "staff" and user.role != "staff":
+        return "This resource is for staff only."
+    if resource.audience == "students" and user.role != "student":
+        return "This resource is for students only."
+    if user.role == "student" and resource.departments and user.department not in resource.departments:
+        return f"This resource is only for students in {', '.join(resource.departments)}."
+    return None
 
 
 def can_change(user: User, booking: Booking) -> bool:
-    """Staff and admins change any booking. Students change only their own."""
-    return user.role in STAFF_ROLES or (user.role == "student" and booking.user_id == user.user_id)
+    """The administrator changes any booking. Everyone else changes only their own."""
+    return user.role == ADMIN or booking.user_id == user.user_id
 
 
 def allowed_statuses(user: User) -> list:
-    """Students may only confirm or cancel. Staff also record attendance."""
-    return STATUSES if user.role in STAFF_ROLES else [CONFIRMED, CANCELLED]
+    """Only the administrator records attendance. Everyone else may only confirm or cancel."""
+    return STATUSES if user.role == ADMIN else [CONFIRMED, CANCELLED]
+
+
+# data retention
+class RetentionService:
+    """Removes personal details one year after graduation (stakeholder interview, UK GDPR storage
+    limitation). The admin can run it from the bookings page, and on a server a daily scheduled
+    job would run the command: flask --app run retention"""
+
+    def __init__(self, users: UserRepository, rules: Rules | None = None,
+                 clock: Callable[[], datetime] = datetime.now):
+        self.users, self.rules, self.clock = users, rules or Rules(), clock
+
+    def due(self) -> list:
+        graduated_by = self.clock().date() - timedelta(days=self.rules.retention_days)
+        return self.users.due_for_anonymising(graduated_by)
+
+    def run(self) -> list:
+        """Anonymise everyone who is due. Returns their user ids."""
+        due, now = self.due(), self.clock()
+        for user_id in due:
+            self.users.anonymise(user_id, now)
+        return due
 
 
 # Step 5: the service class
@@ -101,10 +136,14 @@ class BookingService:
 
     def __init__(self, bookings: BookingRepository, resources: ResourceRepository,
                  users: UserRepository, audit: AuditRepository, rules: Rules | None = None,
-                 clock: Callable[[], datetime] = datetime.now):
+                 clock: Callable[[], datetime] = datetime.now, term: tuple | None = None):
         self.bookings, self.resources, self.users, self.audit = bookings, resources, users, audit
         self.rules = rules or Rules()
         self.clock = clock
+        self.term = term                     # (first day, last day) of term. None means always term time.
+
+    def in_term(self, moment: datetime) -> bool:
+        return self.term is None or self.term[0] <= moment.date() <= self.term[1]
 
     # reading
     def list_for(self, actor: User, status=None, text="") -> list:
@@ -120,16 +159,21 @@ class BookingService:
         return booking
 
     # validation
-    def weekly_hours(self, user_id: int, moment: datetime, exclude_id=None) -> float:
-        start, end = week_bounds(moment)
-        return sum(b.hours for b in self.bookings.user_overlaps(user_id, start, end, exclude_id))
+    def upcoming_on_resource(self, user_id: int, resource_id: int, exclude_id=None) -> int:
+        """How many confirmed future bookings this person holds on this resource."""
+        upcoming = self.bookings.search(status=CONFIRMED, user_id=user_id, start=self.clock())
+        return len([b for b in upcoming if b.resource_id == resource_id and b.booking_id != exclude_id])
 
     def validate(self, booking: Booking, owner: User, exclude_id=None, check_window_rule=True) -> None:
         """Run every rule and raise one BookingError holding all the problems found."""
         resource = self.resources.get(booking.resource_id)
         if resource is None or not resource.is_active:
             raise BookingError(["This resource is not available for booking."])
-        errors = check_times(booking.start_at, booking.end_at, self.rules)
+        problem = access_problem(owner, resource)
+        if problem:
+            raise BookingError([problem])
+        errors = check_times(booking.start_at, booking.end_at, self.rules, resource.type_name,
+                             self.in_term(booking.start_at))
         if errors:
             raise BookingError(errors)
         if check_window_rule:
@@ -138,29 +182,27 @@ class BookingService:
             if errors:
                 raise BookingError(errors)
             return
-        alternatives = None
         taken = self.bookings.holding_overlaps(resource.resource_id, booking.start_at, booking.end_at,
                                                exclude_id)
         if is_clash(taken, resource.units):
             spans = ", ".join(f"{b.start_at:%H:%M} to {b.end_at:%H:%M}" for b in taken)
             errors.append(f"Booking clash: {resource.name} is already booked from {spans}.")
-            alternatives = self.suggest(resource, booking.start_at, booking.end_at)
         if self.bookings.user_overlaps(owner.user_id, booking.start_at, booking.end_at, exclude_id):
             errors.append("This person already has another booking at that time.")
-        if owner.role == "student":
-            used = self.weekly_hours(owner.user_id, booking.start_at, exclude_id)
-            if used + booking.hours > self.rules.weekly_hours_limit:
-                errors.append(f"Fair use limit: {used:g} of {self.rules.weekly_hours_limit} hours "
-                              f"already booked this week.")
+        if owner.role != "admin":
+            held = self.upcoming_on_resource(owner.user_id, resource.resource_id, exclude_id)
+            if held >= self.rules.max_bookings_per_resource:
+                errors.append(f"Booking limit: you already hold {held} upcoming bookings for {resource.name}. "
+                              f"The limit is {self.rules.max_bookings_per_resource} per resource.")
         if errors:
-            raise BookingError(errors, alternatives)
+            raise BookingError(errors)
 
     # create, update, cancel, delete
     def create(self, actor: User, booking: Booking) -> int:
-        if actor.role not in STAFF_ROLES and actor.role != "student":
+        if actor.role not in BOOKER_ROLES:
             raise PermissionDenied("Your role cannot create bookings.")
-        if actor.role == "student" and booking.user_id != actor.user_id:
-            raise PermissionDenied("Students can only book for themselves.")
+        if booking.user_id != actor.user_id:
+            raise PermissionDenied("You can only make bookings for yourself.")
         owner = self.users.get(booking.user_id)
         if owner is None:
             raise BookingError(["The person for this booking was not found."])
@@ -193,12 +235,65 @@ class BookingService:
 
     def delete(self, actor: User, booking_id: int) -> None:
         if not can_delete(actor):
-            raise PermissionDenied("Only staff and administrators can delete bookings.")
+            raise PermissionDenied("Only the administrator can delete bookings.")
         self.get_for(actor, booking_id)
         self.bookings.delete(booking_id)
         self.audit.record(actor.user_id, "delete", booking_id, "", self.clock())
 
-    # search and suggestions
+    # check in by card tap, automatic no shows and flags
+    def check_in_window(self, booking: Booking) -> tuple:
+        return (booking.start_at - timedelta(minutes=self.rules.check_in_opens_minutes),
+                booking.start_at + timedelta(minutes=self.rules.check_in_grace_minutes))
+
+    def can_check_in_now(self, user: User, booking: Booking) -> bool:
+        """Used by the page to decide whether to show the Tap card button."""
+        opens, closes = self.check_in_window(booking)
+        return (booking.user_id == user.user_id and booking.status == CONFIRMED
+                and booking.checked_in_at is None and opens <= self.clock() <= closes)
+
+    def check_in(self, actor: User, booking_id: int) -> Booking:
+        """Record a card tap. In the prototype the Tap card button stands in for the card reader,
+        which would call this same method with the card holder's account."""
+        booking = self.bookings.get(booking_id)
+        if booking is None:
+            raise KeyError(booking_id)
+        if booking.user_id != actor.user_id:
+            raise PermissionDenied("Only the person who made the booking can check in.")
+        if booking.status != CONFIRMED:
+            raise BookingError(["Only a confirmed booking can be checked in."])
+        if booking.checked_in_at:
+            raise BookingError([f"Already checked in at {booking.checked_in_at:%H:%M}."])
+        now, (opens, closes) = self.clock(), self.check_in_window(booking)
+        if now < opens:
+            raise BookingError([f"Check in opens at {opens:%H:%M}."])
+        if now > closes:
+            raise BookingError([f"Check in closed at {closes:%H:%M}."])
+        self.bookings.check_in(booking_id, now)
+        self.audit.record(actor.user_id, "check_in", booking_id, f"{now:%H:%M}", now)
+        return self.bookings.get(booking_id)
+
+    def close_past_bookings(self) -> dict:
+        """No tap by the end of the grace period makes a no show. A checked in booking that has
+        ended is completed. Runs before each page, so statuses are always up to date."""
+        now = self.clock()
+        cutoff = now - timedelta(minutes=self.rules.check_in_grace_minutes)
+        missed, done = self.bookings.confirmed_needing_close(cutoff, now)
+        for ids, status, action in (([b.booking_id for b in missed], "No show", "no_show"),
+                                    ([b.booking_id for b in done], "Completed", "complete")):
+            if ids:
+                self.bookings.set_status(ids, status, now)
+                for booking_id in ids:
+                    self.audit.record(None, action, booking_id, "automatic", now)
+        return {"no_show": len(missed), "completed": len(done)}
+
+    def no_show_count(self, user_id: int) -> int:
+        return self.bookings.no_show_count(user_id)
+
+    def flagged_users(self) -> list:
+        """People with more than the allowed number of no shows. Shown to the administrator only."""
+        return self.bookings.no_show_counts(self.rules.no_show_flag_limit)
+
+    # search
     def held_by_resource(self, resources: list, day: datetime) -> dict:
         day_start = day.replace(hour=0, minute=0)
         held = self.bookings.holding_on_day([r.resource_id for r in resources], day_start,
@@ -211,33 +306,24 @@ class BookingService:
     def is_free(self, resource: Resource, held: list, start: datetime, end: datetime) -> bool:
         return not is_clash([b for b in held if b.overlaps(start, end)], resource.units)
 
-    def find_available(self, start, end, type_name=None, min_capacity=0, accessible_only=False) -> list:
-        """Resources free for the whole period, each with an hourly availability strip."""
-        candidates = self.resources.active(type_name, min_capacity, accessible_only)
+    def bookable_by(self, user: User | None, resources: list) -> list:
+        """Keep only the resources this person is allowed to book."""
+        return [r for r in resources if user is None or access_problem(user, r) is None]
+
+    def find_available(self, start, end, type_name=None, min_capacity=0, accessible_only=False,
+                       user=None) -> list:
+        """Resources free for the whole period that this person may book, each with an hourly strip."""
+        candidates = self.bookable_by(user, self.resources.active(type_name, min_capacity, accessible_only))
         taken = self.held_by_resource(candidates, start)
         return [(r, self.hourly_strip(r, taken[r.resource_id], start))
                 for r in candidates if self.is_free(r, taken[r.resource_id], start, end)]
 
     def hourly_strip(self, resource: Resource, held: list, day: datetime) -> list:
-        strip, hour = [], day.replace(hour=self.rules.open_time.hour, minute=0)
-        while hour.time() < self.rules.close_time:
-            nxt = hour + timedelta(hours=1)
-            strip.append({"hour": f"{hour:%H:%M}", "free": self.is_free(resource, held, hour, nxt)})
-            hour = nxt
+        """One entry per opening hour of this resource on that day."""
+        opens, closes = self.rules.opening(resource.type_name, self.in_term(day))
+        midnight, strip = day.replace(hour=0, minute=0), []
+        for h in range(opens, closes):
+            hour = midnight + timedelta(hours=h)
+            strip.append({"hour": f"{hour:%H:%M}",
+                          "free": self.is_free(resource, held, hour, hour + timedelta(hours=1))})
         return strip
-
-    def suggest(self, resource: Resource, start: datetime, end: datetime, limit: int = 3) -> Alternatives:
-        """Nearest free times on the same resource, plus other free resources of the same type."""
-        length, step = end - start, timedelta(minutes=self.rules.slot_minutes)
-        day_open = start.replace(hour=self.rules.open_time.hour, minute=self.rules.open_time.minute)
-        day_close = start.replace(hour=self.rules.close_time.hour, minute=self.rules.close_time.minute)
-        held = self.held_by_resource([resource], start)[resource.resource_id]
-        now, slots, cursor = self.clock(), [], day_open
-        while cursor + length <= day_close:
-            if cursor >= now and cursor != start and self.is_free(resource, held, cursor, cursor + length):
-                slots.append((cursor, cursor + length))
-            cursor += step
-        slots.sort(key=lambda s: abs(s[0] - start))
-        others = [r for r, _ in self.find_available(start, end, resource.type_name)
-                  if r.resource_id != resource.resource_id][:limit]
-        return Alternatives(same_resource=slots[:limit], other_resources=others)

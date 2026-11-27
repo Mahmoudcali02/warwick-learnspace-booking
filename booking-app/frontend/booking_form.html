@@ -2,17 +2,6 @@
 {% set editing = booking is not none %}
 {% set action = url_for('main.edit_booking', booking_id=booking.booking_id) if editing else url_for('main.new_booking') %}
 {% block title %}{{ 'Edit booking' if editing else 'New booking' }} · LearnSpace{% endblock %}
-{% macro keep(resource_id, day, start, end) %}
-  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-  <input type="hidden" name="resource_id" value="{{ resource_id }}">
-  <input type="hidden" name="date" value="{{ day }}">
-  <input type="hidden" name="start" value="{{ start }}">
-  <input type="hidden" name="end" value="{{ end }}">
-  <input type="hidden" name="reason" value="{{ reason }}">
-  <input type="hidden" name="notes" value="{{ notes }}">
-  <input type="hidden" name="owner_uid" value="{{ owner_uid }}">
-  {% if status %}<input type="hidden" name="status" value="{{ status }}">{% endif %}
-{% endmacro %}
 {% block content %}
 <a href="{{ url_for('main.bookings') if editing else url_for('main.search') }}" style="font-weight:600;text-decoration:none">← Back</a>
 <h1>{% if editing %}Edit booking #{{ booking.booking_id }}{% elif resource %}Book {{ resource.name }}{% else %}New booking{% endif %}</h1>
@@ -30,11 +19,8 @@
     <label>Reason for booking
       <select name="reason">{% for r in reasons %}<option {% if r == reason %}selected{% endif %}>{{ r }}</option>{% endfor %}</select>
     </label>
-    <label>Start time <input type="time" name="start" value="{{ start }}" step="1800" min="08:00" max="18:00" required {% if errors %}class="bad" aria-invalid="true"{% endif %}></label>
-    <label>End time <input type="time" name="end" value="{{ end }}" step="1800" min="08:00" max="18:00" required {% if errors %}class="bad" aria-invalid="true"{% endif %}></label>
-    {% if user.role in ['staff', 'admin'] and not editing %}
-    <label>Book for (university ID, leave empty for yourself) <input name="owner_uid" value="{{ owner_uid }}" placeholder="e.g. u2100001"></label>
-    {% endif %}
+    <label>Start time <input type="time" name="start" value="{{ start }}" step="1800" required {% if errors %}class="bad" aria-invalid="true"{% endif %}></label>
+    <label>End time <input type="time" name="end" value="{{ end }}" step="1800" required {% if errors %}class="bad" aria-invalid="true"{% endif %}></label>
     {% if editing %}
     <label>Status
       <select name="status">{% for s in statuses %}<option {% if s == status %}selected{% endif %}>{{ s }}</option>{% endfor %}</select>
@@ -46,9 +32,7 @@
     <div class="alert error full" role="alert">
       <strong>The booking could not be saved.</strong>
       <ul>{% for e in errors %}<li>{{ e }}</li>{% endfor %}</ul>
-      {% if alternatives and (alternatives.same_resource or alternatives.other_resources) %}
-        <p style="margin:10px 0 0">Pick one of the free alternatives on the right instead.</p>
-      {% endif %}
+      <p style="margin:10px 0 0">Check the timeline on the right for free times.</p>
     </div>
     {% endif %}
 
@@ -59,21 +43,6 @@
   </form>
 
   <aside class="side" aria-label="Day timeline">
-    {% if alternatives and (alternatives.same_resource or alternatives.other_resources) %}
-    <div class="card">
-      <h2>Free alternatives</h2>
-      <div class="alts">
-        {% for s, e in alternatives.same_resource %}
-        <form method="post" action="{{ action }}">{{ keep(resource.resource_id, day, s.strftime('%H:%M'), e.strftime('%H:%M')) }}
-          <button class="btn ghost" style="width:100%" type="submit">Same resource, {{ s.strftime('%H:%M') }} to {{ e.strftime('%H:%M') }}</button></form>
-        {% endfor %}
-        {% for r in alternatives.other_resources %}
-        <form method="post" action="{{ action }}">{{ keep(r.resource_id, day, start, end) }}
-          <button class="btn ghost" style="width:100%" type="submit">{{ r.name }}, {{ start }} to {{ end }}</button></form>
-        {% endfor %}
-      </div>
-    </div>
-    {% endif %}
     {% if timeline %}
     <div class="card">
       <h2>{{ resource.name }} on {{ day }}</h2>
