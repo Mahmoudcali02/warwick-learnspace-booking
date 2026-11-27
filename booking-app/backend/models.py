@@ -58,6 +58,7 @@ class Booking:
     resource_name: str = ""          # filled in when read from the database
     user_university_id: str = ""
     course: str = ""
+    checked_in_at: datetime | None = None
 
     @property
     def hours(self) -> float:

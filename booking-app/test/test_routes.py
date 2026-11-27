@@ -99,6 +99,29 @@ def test_search_hides_resources_the_student_may_not_book(client):
     assert "Lecture Theatre L0.01" not in page        # staff only
 
 
+def test_student_taps_card_to_check_in(client):
+    login(client, "u2100001")
+    form = {"resource_id": "9", "date": "2026-11-23", "start": "09:00", "end": "10:00",     # Laptop loan, now
+            "reason": "Individual study", "notes": "", "csrf_token": token(client, "/bookings/new")}
+    page = client.post("/bookings/new", data=form, follow_redirects=True).get_data(as_text=True)
+    booking_id = re.search(r"Booking #(\d+) confirmed", page).group(1)
+    assert "Tap card" in page
+    page = client.post(f"/bookings/{booking_id}/check-in", data={"csrf_token": token(client, "/bookings")},
+                       follow_redirects=True).get_data(as_text=True)
+    assert "Checked in to Laptop loan." in page and "Checked in 09:00" in page
+
+
+def test_admin_sees_people_flagged_for_no_shows(client):
+    login(client, "admin01")
+    page = client.get("/bookings").get_data(as_text=True)
+    assert "These people have more than 2 missed bookings" in page      # the sample data has some
+
+
+def test_student_is_told_about_their_no_shows(client):
+    login(client, "u2100001")
+    assert "You have missed 1 booking without tapping your card." in client.get("/bookings").get_data(as_text=True)
+
+
 def test_student_cannot_delete_or_edit_others(client):
     login(client, "u2100001")
     assert client.get("/bookings/1/delete").status_code == 403

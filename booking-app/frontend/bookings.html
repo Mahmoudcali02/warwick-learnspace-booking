@@ -11,6 +11,22 @@
   {% endif %}
 </div>
 
+{% if flagged %}
+<div class="alert error">
+  <h2 style="font-size:16px;margin-bottom:6px">Repeated no shows</h2>
+  These people have more than {{ flag_limit }} missed bookings without a card tap. Review them before they book again.
+  <ul class="list" style="margin-top:8px">
+    {% for f in flagged %}<li><span class="mono">{{ f.university_id|show_id }} · {{ f.full_name }}</span><span>{{ f.no_shows }} missed bookings</span></li>{% endfor %}
+  </ul>
+</div>
+{% elif user.role == 'admin' %}
+<div class="alert info">Repeated no shows: nobody has more than {{ flag_limit }} missed bookings.</div>
+{% elif my_no_shows %}
+<div class="alert {{ 'error' if my_no_shows > flag_limit else 'info' }}">
+  You have missed {{ my_no_shows }} booking{{ 's' if my_no_shows > 1 }} without tapping your card. After {{ flag_limit }}, your account is flagged for review. Please cancel if you cannot come.
+</div>
+{% endif %}
+
 <div class="card spread" style="align-items:center">
   <nav class="tabs" aria-label="Filter by status">
     <a href="{{ url_for('main.bookings', q=q) }}" {% if not status %}aria-current="page"{% endif %}>All ({{ counts.values()|sum }})</a>
@@ -42,8 +58,14 @@
         <td>{{ b.start_at.strftime('%a %d %b, %H:%M') }} to {{ b.end_at.strftime('%H:%M') }}</td>
         {% if user.role == 'admin' %}<td class="mono">{{ b.user_university_id|show_id }}</td><td>{{ b.course }}</td>{% endif %}
         <td>{{ b.reason }}</td>
-        <td><span class="chip {{ b.status }}">{{ b.status }}</span></td>
+        <td><span class="chip {{ b.status }}">{{ b.status }}</span>{% if b.checked_in_at %}<br><small>Checked in {{ b.checked_in_at.strftime('%H:%M') }}</small>{% endif %}</td>
         <td class="actions">
+          {% if b.booking_id in can_tap %}
+            <form method="post" action="{{ url_for('main.check_in', booking_id=b.booking_id) }}">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <button class="btn small" type="submit">Tap card<span class="sr-only"> to check in to booking {{ b.booking_id }}</span></button>
+            </form>
+          {% endif %}
           {% if perm.can_change(user, b) %}
             <a class="btn ghost small" href="{{ url_for('main.edit_booking', booking_id=b.booking_id) }}">Edit<span class="sr-only"> booking {{ b.booking_id }}</span></a>
             {% if b.status == 'Confirmed' %}

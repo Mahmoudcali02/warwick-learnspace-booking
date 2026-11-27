@@ -81,3 +81,10 @@ def test_sample_bookings_respect_the_length_limits():
     for kind, start, end in rows:
         hours = (to_dt(end) - to_dt(start)).total_seconds() / 3600
         assert rules.min_hours <= hours <= rules.longest(kind)
+
+
+def test_completed_bookings_were_checked_in_and_no_shows_were_not():
+    db, _ = seeded()
+    rows = db.query("SELECT s.name, b.checked_in_at FROM bookings b JOIN booking_statuses s USING (status_id) "
+                    "WHERE s.name IN ('Completed', 'No show')")
+    assert all((name == "Completed") == (tapped is not None) for name, tapped in rows)

@@ -218,6 +218,59 @@ class BookingService:
         self.bookings.delete(booking_id)
         self.audit.record(actor.user_id, "delete", booking_id, "", self.clock())
 
+    # check in by card tap, automatic no shows and flags
+    def check_in_window(self, booking: Booking) -> tuple:
+        return (booking.start_at - timedelta(minutes=self.rules.check_in_opens_minutes),
+                booking.start_at + timedelta(minutes=self.rules.check_in_grace_minutes))
+
+    def can_check_in_now(self, user: User, booking: Booking) -> bool:
+        """Used by the page to decide whether to show the Tap card button."""
+        opens, closes = self.check_in_window(booking)
+        return (booking.user_id == user.user_id and booking.status == CONFIRMED
+                and booking.checked_in_at is None and opens <= self.clock() <= closes)
+
+    def check_in(self, actor: User, booking_id: int) -> Booking:
+        """Record a card tap. In the prototype the Tap card button stands in for the card reader,
+        which would call this same method with the card holder's account."""
+        booking = self.bookings.get(booking_id)
+        if booking is None:
+            raise KeyError(booking_id)
+        if booking.user_id != actor.user_id:
+            raise PermissionDenied("Only the person who made the booking can check in.")
+        if booking.status != CONFIRMED:
+            raise BookingError(["Only a confirmed booking can be checked in."])
+        if booking.checked_in_at:
+            raise BookingError([f"Already checked in at {booking.checked_in_at:%H:%M}."])
+        now, (opens, closes) = self.clock(), self.check_in_window(booking)
+        if now < opens:
+            raise BookingError([f"Check in opens at {opens:%H:%M}."])
+        if now > closes:
+            raise BookingError([f"Check in closed at {closes:%H:%M}."])
+        self.bookings.check_in(booking_id, now)
+        self.audit.record(actor.user_id, "check_in", booking_id, f"{now:%H:%M}", now)
+        return self.bookings.get(booking_id)
+
+    def close_past_bookings(self) -> dict:
+        """No tap by the end of the grace period makes a no show. A checked in booking that has
+        ended is completed. Runs before each page, so statuses are always up to date."""
+        now = self.clock()
+        cutoff = now - timedelta(minutes=self.rules.check_in_grace_minutes)
+        missed, done = self.bookings.confirmed_needing_close(cutoff, now)
+        for ids, status, action in (([b.booking_id for b in missed], "No show", "no_show"),
+                                    ([b.booking_id for b in done], "Completed", "complete")):
+            if ids:
+                self.bookings.set_status(ids, status, now)
+                for booking_id in ids:
+                    self.audit.record(None, action, booking_id, "automatic", now)
+        return {"no_show": len(missed), "completed": len(done)}
+
+    def no_show_count(self, user_id: int) -> int:
+        return self.bookings.no_show_count(user_id)
+
+    def flagged_users(self) -> list:
+        """People with more than the allowed number of no shows. Shown to the administrator only."""
+        return self.bookings.no_show_counts(self.rules.no_show_flag_limit)
+
     # search
     def held_by_resource(self, resources: list, day: datetime) -> dict:
         day_start = day.replace(hour=0, minute=0)

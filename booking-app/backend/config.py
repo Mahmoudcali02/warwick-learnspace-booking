@@ -18,6 +18,9 @@ class Rules:
         "default": (8, 18), "Support session": (10, 16), "Lecture room": (9, 17)})
     max_bookings_per_resource: int = 2  # upcoming bookings one person may hold on one resource
     max_days_ahead: int = 30            # everyone except admin can book up to one month ahead
+    check_in_opens_minutes: int = 15    # the card reader accepts a tap from 15 minutes before the start
+    check_in_grace_minutes: int = 15    # no tap by 15 minutes after the start means a no show
+    no_show_flag_limit: int = 2         # more than two no shows flags the person for the administrator
     underused_threshold: float = 0.30   # below 30% use counts as underused (analytics)
     min_group_size: int = 5             # smaller groups are merged in reports (privacy)
 

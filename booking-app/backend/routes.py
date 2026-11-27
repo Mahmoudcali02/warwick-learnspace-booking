@@ -71,10 +71,15 @@ def bookings():
     user = current_user()
     status = request.args.get("status") if request.args.get("status") in STATUSES else None
     text = request.args.get("q", "")[:60]
-    rows = get_service().list_for(user, status=status, text=text)
+    service = get_service()
+    rows = service.list_for(user, status=status, text=text)
     owner = None if can_view_all(user) else user.user_id
-    counts = {s: len(get_service().bookings.search(status=s, user_id=owner)) for s in STATUSES}
-    return render_template("bookings.html", rows=rows, status=status, q=text, counts=counts, statuses=STATUSES)
+    counts = {s: len(service.bookings.search(status=s, user_id=owner)) for s in STATUSES}
+    can_tap = {b.booking_id for b in rows if service.can_check_in_now(user, b)}
+    flagged = service.flagged_users() if user.role == ADMIN else []
+    return render_template("bookings.html", rows=rows, status=status, q=text, counts=counts, statuses=STATUSES,
+                           can_tap=can_tap, flagged=flagged, my_no_shows=service.no_show_count(user.user_id),
+                           flag_limit=service.rules.no_show_flag_limit)
 
 
 def _form_context(resource_id, day, start, end, reason, notes, errors=None,
@@ -180,6 +185,22 @@ def cancel_booking(booking_id):
     try:
         get_service().cancel(current_user(), booking_id)
         flash(f"Booking #{booking_id} cancelled.", "success")
+    except KeyError:
+        abort(404)
+    except PermissionDenied:
+        abort(403)
+    except BookingError as err:
+        flash(" ".join(err.messages), "error")
+    return redirect(url_for("main.bookings"))
+
+
+@bp.route("/bookings/<int:booking_id>/check-in", methods=["POST"])
+@login_required
+def check_in(booking_id):
+    """The Tap card button. A card reader at the door would call the same service method."""
+    try:
+        booking = get_service().check_in(current_user(), booking_id)
+        flash(f"Checked in to {booking.resource_name}.", "success")
     except KeyError:
         abort(404)
     except PermissionDenied:

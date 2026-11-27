@@ -23,8 +23,8 @@ def get_service() -> BookingService:
         first, last = db.get_meta("term_start"), db.get_meta("term_end")
         term = (date.fromisoformat(first), date.fromisoformat(last)) if first and last else None
         g.service = BookingService(BookingRepository(db), ResourceRepository(db), UserRepository(db),
-            AuditRepository(db), settings.rules, current_app.config["BOOKING_CLOCK"],
-            term)
+                                   AuditRepository(db), settings.rules, current_app.config["BOOKING_CLOCK"],
+                                   term)
     return g.service
 
 
@@ -70,6 +70,12 @@ def init_app(app) -> None:
         db = g.pop("db", None)
         if db is not None:
             db.close()
+
+    @app.before_request
+    def close_past_bookings():
+        """Turn missed check ins into no shows before any page is shown."""
+        if request.endpoint and request.endpoint != "static":
+            get_service().close_past_bookings()
 
     @app.before_request
     def check_csrf():

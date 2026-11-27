@@ -147,8 +147,10 @@ def seed(db: Database, today: date | None = None, students: int = 160, rng_seed:
         start = datetime.combine(day, time(8)) + timedelta(minutes=30 * a)
         end = datetime.combine(day, time(8)) + timedelta(minutes=30 * b)
         created = start - timedelta(days=rng.randint(1, 10), hours=rng.randint(0, 8))
+        # people who came tapped their card somewhere between 10 minutes early and 10 minutes late
+        tapped = to_text(start + timedelta(minutes=rng.randint(-10, 10))) if status == STATUS_COMPLETED else None
         rows.append((uid, rid, status_ids[status], rng.choice(reason_ids), to_text(start), to_text(end),
-                     "", to_text(created), to_text(created)))
+                     "", to_text(created), to_text(created), tapped))
 
     # fixed booking for the live clash demo: Study Room 2.04, 10:00 to 11:00 on the demo day
     rid_of = {r[3]: r[0] for r in res_rows}
@@ -164,6 +166,7 @@ def seed(db: Database, today: date | None = None, students: int = 160, rng_seed:
         ("Quiet Pod Q.03", STATUS_COMPLETED, demo_day - timedelta(days=8), 6, 10),
         ("Python support session", STATUS_COMPLETED, demo_day - timedelta(days=14), 4, 6),
         ("Library Study Room 2.06", STATUS_CANCELLED, demo_day - timedelta(days=9), 10, 14),
+        ("Library Study Room 2.06", STATUS_NO_SHOW, demo_day - timedelta(days=6), 12, 14),   # one missed tap
     ]:
         add_row(me, rid_of[name], status, day_, a, b)
         take(rid_of[name], me, day_, a, b, status != STATUS_CANCELLED)
@@ -203,6 +206,6 @@ def seed(db: Database, today: date | None = None, students: int = 160, rng_seed:
     with db.transaction():      # one insert for every row is far faster than one at a time
         db.conn.executemany(
             "INSERT INTO bookings(user_id, resource_id, status_id, reason_id, start_at, end_at, notes, "
-            "created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", rows)
+            "created_at, updated_at, checked_in_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", rows)
     return {"bookings": len(rows), "students": students, "term_start": term_start,
             "term_end": term_end, "demo_day": demo_day, "demo_users": demo_ids}

@@ -76,6 +76,7 @@ CREATE TABLE IF NOT EXISTS bookings (
     notes       TEXT NOT NULL DEFAULT '',
     created_at  TEXT NOT NULL,
     updated_at  TEXT NOT NULL,
+    checked_in_at TEXT,                   -- set when the person taps their card. Empty means not yet.
     CHECK (end_at > start_at)
 );
 
@@ -83,8 +84,9 @@ CREATE INDEX IF NOT EXISTS idx_bookings_resource_time ON bookings(resource_id, s
 
 CREATE TABLE IF NOT EXISTS audit_log (
     audit_id   INTEGER PRIMARY KEY,
-    actor_id   INTEGER NOT NULL REFERENCES users(user_id),
-    action     TEXT NOT NULL CHECK (action IN ('create', 'update', 'cancel', 'delete')),
+    actor_id   INTEGER REFERENCES users(user_id),      -- empty when the system made the change itself
+    action     TEXT NOT NULL CHECK (action IN ('create', 'update', 'cancel', 'delete', 'check_in',
+                                               'no_show', 'complete')),
     booking_id INTEGER NOT NULL,
     details    TEXT NOT NULL DEFAULT '',
     at         TEXT NOT NULL

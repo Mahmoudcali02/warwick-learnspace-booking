@@ -106,3 +106,11 @@ def test_user_department_comes_from_their_course(world):
     assert world["get"]("student").department == "WMG"
     assert world["get"]("student3").department == "Business School"
     assert world["get"]("staff").department is None
+
+
+# check in
+def test_check_in_time_is_stored(world, repo):
+    new_id = repo.add(make(world), NOW)
+    assert repo.get(new_id).checked_in_at is None
+    repo.check_in(new_id, at("09:55"))
+    assert repo.get(new_id).checked_in_at == at("09:55")

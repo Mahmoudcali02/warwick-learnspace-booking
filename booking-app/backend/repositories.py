@@ -9,7 +9,7 @@ from .models import Booking, Resource, User, to_dt, to_text
 _BOOKING_SELECT = """
     SELECT b.booking_id, b.user_id, b.resource_id, s.name AS status, r.name AS reason,
            b.start_at, b.end_at, b.notes, res.name AS resource_name,
-           u.university_id, COALESCE(c.name, 'Staff') AS course
+           u.university_id, COALESCE(c.name, 'Staff') AS course, b.checked_in_at
     FROM bookings b
     JOIN booking_statuses s ON s.status_id = b.status_id
     JOIN booking_reasons r  ON r.reason_id = b.reason_id
@@ -22,7 +22,8 @@ _BOOKING_SELECT = """
 def _row_to_booking(row) -> Booking:
     return Booking(row["booking_id"], row["user_id"], row["resource_id"], row["status"],
                    row["reason"], to_dt(row["start_at"]), to_dt(row["end_at"]), row["notes"],
-                   row["resource_name"], row["university_id"], row["course"])
+                   row["resource_name"], row["university_id"], row["course"],
+                   to_dt(row["checked_in_at"]) if row["checked_in_at"] else None)
 
 
 class ReferenceRepository:
@@ -192,6 +193,37 @@ class BookingRepository:
             if self.db.execute("DELETE FROM bookings WHERE booking_id = ?", (booking_id,)).rowcount == 0:
                 raise KeyError(f"Booking {booking_id} not found")
 
+    def check_in(self, booking_id: int, at: datetime) -> None:
+        with self.db.transaction():
+            self.db.execute("UPDATE bookings SET checked_in_at = ?, updated_at = ? WHERE booking_id = ?",
+                            (to_text(at), to_text(at), booking_id))
+
+    def confirmed_needing_close(self, no_show_cutoff: datetime, now: datetime) -> tuple:
+        """Confirmed bookings with no check in that started before the cutoff (no shows),
+        and checked in bookings that have ended (completed)."""
+        base = _BOOKING_SELECT + " WHERE s.name = 'Confirmed' AND "
+        missed = self.db.query(base + "b.checked_in_at IS NULL AND b.start_at <= ?", (to_text(no_show_cutoff),))
+        done = self.db.query(base + "b.checked_in_at IS NOT NULL AND b.end_at <= ?", (to_text(now),))
+        return [_row_to_booking(r) for r in missed], [_row_to_booking(r) for r in done]
+
+    def set_status(self, booking_ids: list, status: str, now: datetime) -> None:
+        with self.db.transaction():
+            self.db.conn.executemany(
+                "UPDATE bookings SET status_id = ?, updated_at = ? WHERE booking_id = ?",
+                [(self.db.lookup_id("booking_statuses", status), to_text(now), i) for i in booking_ids])
+
+    def no_show_counts(self, more_than: int) -> list:
+        """People with more than this many no shows, worst first."""
+        return [dict(r) for r in self.db.query(
+            "SELECT u.user_id, u.university_id, u.full_name, COUNT(*) AS no_shows FROM bookings b "
+            "JOIN booking_statuses s ON s.status_id = b.status_id JOIN users u ON u.user_id = b.user_id "
+            "WHERE s.name = 'No show' GROUP BY u.user_id HAVING COUNT(*) > ? "
+            "ORDER BY no_shows DESC, u.university_id", (more_than,))]
+
+    def no_show_count(self, user_id: int) -> int:
+        return self.db.one("SELECT COUNT(*) FROM bookings b JOIN booking_statuses s USING (status_id) "
+                           "WHERE s.name = 'No show' AND b.user_id = ?", (user_id,))[0]
+
     def holding_overlaps(self, resource_id, start, end, exclude_id=None) -> list:
         """Confirmed bookings on this resource that overlap the time range."""
         sql = (_BOOKING_SELECT + " WHERE b.resource_id = ? AND s.holds_slot = 1 "
@@ -223,13 +255,14 @@ class AuditRepository:
     def __init__(self, db: Database):
         self.db = db
 
-    def record(self, actor_id: int, action: str, booking_id: int, details: str, now: datetime) -> None:
+    def record(self, actor_id: int | None, action: str, booking_id: int, details: str, now: datetime) -> None:
+        """actor_id None means the system made the change, for example an automatic no show."""
         with self.db.transaction():
             self.db.execute("INSERT INTO audit_log(actor_id, action, booking_id, details, at) "
                             "VALUES (?, ?, ?, ?, ?)", (actor_id, action, booking_id, details, to_text(now)))
 
     def for_booking(self, booking_id: int) -> list:
         return [dict(r) for r in self.db.query(
-            "SELECT a.action, a.details, a.at, u.full_name AS actor FROM audit_log a "
-            "JOIN users u ON u.user_id = a.actor_id WHERE a.booking_id = ? ORDER BY a.audit_id",
+            "SELECT a.action, a.details, a.at, COALESCE(u.full_name, 'System') AS actor FROM audit_log a "
+            "LEFT JOIN users u ON u.user_id = a.actor_id WHERE a.booking_id = ? ORDER BY a.audit_id",
             (booking_id,))]

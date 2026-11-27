@@ -6,7 +6,9 @@ import pytest
 from backend.repositories import AuditRepository
 from backend.services import BookingError, PermissionDenied
 
-from .conftest import at, make
+from .conftest import NOW, at, make
+
+NOW_LAMBDA = lambda: NOW      # noqa: E731  the fixed test clock
 
 
 def create(world, actor="student", **kw):
@@ -225,6 +227,80 @@ def test_update_does_not_clash_with_itself(world):
     booking = create(world, start="10:00", end="11:00")
     updated = world["service"].update(world["get"]("student"), booking, {"end_at": at("11:30")})
     assert updated.end_at == at("11:30")
+
+
+# check in by card tap, automatic no shows and flags
+def test_check_in_opens_15_minutes_before_the_start(world):
+    booking = create(world, start="10:00", end="11:00")
+    service = world["service"]
+    service.clock = lambda: at("09:40")
+    with pytest.raises(BookingError) as err:
+        service.check_in(world["get"]("student"), booking)
+    assert err.value.messages == ["Check in opens at 09:45."]
+    service.clock = lambda: at("09:50")
+    assert service.check_in(world["get"]("student"), booking).checked_in_at == at("09:50")
+
+
+def test_check_in_closes_15_minutes_after_the_start(world):
+    booking = create(world, start="10:00", end="11:00")
+    world["service"].clock = lambda: at("10:20")
+    with pytest.raises(BookingError) as err:
+        world["service"].check_in(world["get"]("student"), booking)
+    assert err.value.messages == ["Check in closed at 10:15."]
+
+
+def test_only_the_person_who_booked_can_check_in(world):
+    booking = create(world, start="10:00", end="11:00")
+    world["service"].clock = lambda: at("10:00")
+    with pytest.raises(PermissionDenied):
+        world["service"].check_in(world["get"]("student2"), booking)
+
+
+def test_cancelled_booking_cannot_be_checked_in(world):
+    booking = create(world, start="10:00", end="11:00")
+    world["service"].cancel(world["get"]("student"), booking)
+    world["service"].clock = lambda: at("10:00")
+    with pytest.raises(BookingError) as err:
+        world["service"].check_in(world["get"]("student"), booking)
+    assert err.value.messages == ["Only a confirmed booking can be checked in."]
+
+
+def test_missed_check_in_becomes_a_no_show_and_attended_becomes_completed(world):
+    service = world["service"]
+    missed = create(world, start="10:00", end="11:00")
+    attended = create(world, who="student2", actor="student2", what="room2", start="10:00", end="11:00")
+    service.clock = lambda: at("10:05")
+    service.check_in(world["get"]("student2"), attended)
+    service.clock = lambda: at("10:20")
+    assert service.close_past_bookings() == {"no_show": 1, "completed": 0}
+    assert service.bookings.get(missed).status == "No show"
+    assert service.bookings.get(attended).status == "Confirmed"      # still in progress
+    service.clock = lambda: at("11:30")
+    assert service.close_past_bookings() == {"no_show": 0, "completed": 1}
+    assert service.bookings.get(attended).status == "Completed"
+
+
+def test_automatic_changes_are_logged_as_the_system(world):
+    booking = create(world, start="10:00", end="11:00")
+    world["service"].clock = lambda: at("10:30")
+    world["service"].close_past_bookings()
+    last = AuditRepository(world["db"]).for_booking(booking)[-1]
+    assert last["action"] == "no_show" and last["actor"] == "System"
+
+
+def test_more_than_two_no_shows_flags_the_person(world):
+    service = world["service"]
+    for what, start, end in (("room", "10:00", "11:00"), ("room2", "12:00", "13:00")):
+        create(world, what=what, start=start, end=end)
+    service.clock = lambda: at("16:00")
+    service.close_past_bookings()
+    assert service.flagged_users() == []                              # two is the limit, not a flag
+    service.clock = NOW_LAMBDA
+    create(world, what="laptops", start="14:00", end="15:00", day="2026-11-26")
+    service.clock = lambda: at("16:00", "2026-11-26")
+    service.close_past_bookings()
+    assert [(u["university_id"], u["no_shows"]) for u in service.flagged_users()] == [("u2100001", 3)]
+    assert service.no_show_count(world["ids"]["student"]) == 3
 
 
 # audit trail
