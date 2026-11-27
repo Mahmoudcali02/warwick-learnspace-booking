@@ -122,6 +122,31 @@ def test_student_is_told_about_their_no_shows(client):
     assert "You have missed 1 booking without tapping your card." in client.get("/bookings").get_data(as_text=True)
 
 
+def test_admin_runs_data_retention(client):
+    login(client, "admin01")
+    page = client.get("/bookings").get_data(as_text=True)
+    assert "Data retention" in page
+    page = client.post("/admin/retention", data={"csrf_token": token(client, "/bookings")},
+                       follow_redirects=True).get_data(as_text=True)
+    assert re.search(r"Removed personal details of \d+ people who graduated over a year ago", page)
+
+
+def test_only_admin_can_run_data_retention(client):
+    login(client, "staff01")
+    assert client.post("/admin/retention", data={"csrf_token": token(client, "/bookings")}).status_code == 403
+
+
+def test_university_login_mode_signs_in_from_the_sign_on_server(db_file, tmp_path):
+    copy = str(tmp_path / "sso.db")
+    shutil.copy(db_file, copy)
+    app = create_app(Settings(database=copy, secret_key="test", login_mode="university"), clock=lambda: CLOCK)
+    sso = app.test_client()
+    response = sso.get("/login", environ_base={"REMOTE_USER": "u2100001"})
+    assert response.status_code == 302 and response.headers["Location"] == "/"
+    page = sso.get("/login").get_data(as_text=True)          # a new visitor without a sign on identity
+    assert "Sign in with your Warwick account" in page and 'name="password"' not in page
+
+
 def test_student_cannot_delete_or_edit_others(client):
     login(client, "u2100001")
     assert client.get("/bookings/1/delete").status_code == 403

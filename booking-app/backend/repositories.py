@@ -79,6 +79,26 @@ class UserRepository:
     def by_university_id(self, university_id: str) -> User | None:
         return self._select("u.university_id = ?", (university_id,))
 
+    def set_graduated(self, user_id: int, on) -> None:
+        with self.db.transaction():
+            self.db.execute("UPDATE users SET graduated_on = ? WHERE user_id = ?", (on.isoformat(), user_id))
+
+    def due_for_anonymising(self, graduated_by) -> list:
+        """People who graduated on or before this date and still hold personal details."""
+        return [r[0] for r in self.db.query(
+            "SELECT user_id FROM users WHERE graduated_on IS NOT NULL AND graduated_on <= ? "
+            "AND anonymised_at IS NULL ORDER BY user_id", (graduated_by.isoformat(),))]
+
+    def anonymise(self, user_id: int, now: datetime) -> None:
+        """Remove everything that identifies the person. Their bookings stay, linked to an anonymous
+        account with their course, so the usage and fairness reports keep their totals."""
+        with self.db.transaction():
+            self.db.execute(
+                "UPDATE users SET university_id = 'removed' || user_id, full_name = 'Removed user', "
+                "email = 'removed' || user_id || '@example.invalid', password_hash = '!', is_active = 0, "
+                "anonymised_at = ? WHERE user_id = ?", (to_text(now), user_id))
+            self.db.execute("UPDATE bookings SET notes = '' WHERE user_id = ?", (user_id,))
+
     def password_hash(self, university_id: str) -> str | None:
         row = self.db.one("SELECT password_hash FROM users WHERE university_id = ? AND is_active = 1",
                           (university_id,))
@@ -217,7 +237,7 @@ class BookingRepository:
         return [dict(r) for r in self.db.query(
             "SELECT u.user_id, u.university_id, u.full_name, COUNT(*) AS no_shows FROM bookings b "
             "JOIN booking_statuses s ON s.status_id = b.status_id JOIN users u ON u.user_id = b.user_id "
-            "WHERE s.name = 'No show' GROUP BY u.user_id HAVING COUNT(*) > ? "
+            "WHERE s.name = 'No show' AND u.is_active = 1 GROUP BY u.user_id HAVING COUNT(*) > ? "
             "ORDER BY no_shows DESC, u.university_id", (more_than,))]
 
     def no_show_count(self, user_id: int) -> int:

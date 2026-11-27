@@ -25,7 +25,9 @@ CREATE TABLE IF NOT EXISTS users (
     role_id       INTEGER NOT NULL REFERENCES roles(role_id),
     course_id     INTEGER REFERENCES courses(course_id),
     password_hash TEXT NOT NULL,
-    is_active     INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1))
+    is_active     INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1)),
+    graduated_on  TEXT,                 -- personal details are removed one year after this date
+    anonymised_at TEXT                  -- when the personal details were removed
 );
 
 CREATE TABLE IF NOT EXISTS resource_types (

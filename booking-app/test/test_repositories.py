@@ -114,3 +114,17 @@ def test_check_in_time_is_stored(world, repo):
     assert repo.get(new_id).checked_in_at is None
     repo.check_in(new_id, at("09:55"))
     assert repo.get(new_id).checked_in_at == at("09:55")
+
+
+# data retention
+def test_anonymise_removes_personal_details_but_keeps_counts(world, repo):
+    users = UserRepository(world["db"])
+    booking = make(world)
+    new_id = repo.add(booking.__class__(**{**booking.__dict__, "notes": "my phone is 0770"}), NOW)
+    users.anonymise(world["ids"]["student"], NOW)
+    row = world["db"].one("SELECT university_id, full_name, email, password_hash, is_active, anonymised_at "
+                          "FROM users WHERE user_id = ?", (world["ids"]["student"],))
+    assert row["full_name"] == "Removed user" and "student" not in row["email"]
+    assert row["university_id"].startswith("removed") and row["is_active"] == 0 and row["anonymised_at"]
+    assert repo.get(new_id).notes == ""                     # free text could hold personal details
+    assert repo.get(new_id).course == "MSc Applied AI"      # course kept for the anonymous reports

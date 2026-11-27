@@ -8,7 +8,7 @@ from .models import Booking
 from .repositories import AuditRepository, BookingRepository, ResourceRepository
 from .services import (ADMIN, BOOKER_ROLES, REPORT_ROLES, BookingError, PermissionDenied, allowed_statuses,
                        can_change, can_see_full_ids, can_view_all)
-from .web import current_user, get_db, get_service, login_required, roles_required
+from .web import current_user, get_db, get_retention, get_service, login_required, roles_required
 
 bp = Blueprint("main", __name__)
 
@@ -77,9 +77,10 @@ def bookings():
     counts = {s: len(service.bookings.search(status=s, user_id=owner)) for s in STATUSES}
     can_tap = {b.booking_id for b in rows if service.can_check_in_now(user, b)}
     flagged = service.flagged_users() if user.role == ADMIN else []
+    retention_due = len(get_retention().due()) if user.role == ADMIN else 0
     return render_template("bookings.html", rows=rows, status=status, q=text, counts=counts, statuses=STATUSES,
                            can_tap=can_tap, flagged=flagged, my_no_shows=service.no_show_count(user.user_id),
-                           flag_limit=service.rules.no_show_flag_limit)
+                           flag_limit=service.rules.no_show_flag_limit, retention_due=retention_due)
 
 
 def _form_context(resource_id, day, start, end, reason, notes, errors=None,
@@ -207,6 +208,15 @@ def check_in(booking_id):
         abort(403)
     except BookingError as err:
         flash(" ".join(err.messages), "error")
+    return redirect(url_for("main.bookings"))
+
+
+@bp.route("/admin/retention", methods=["POST"])
+@roles_required(ADMIN)
+def run_retention():
+    removed = get_retention().run()
+    flash(f"Removed personal details of {len(removed)} people who graduated over a year ago. "
+          "Their bookings stay as anonymous records for the reports.", "success")
     return redirect(url_for("main.bookings"))
 
 

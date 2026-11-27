@@ -107,6 +107,28 @@ def allowed_statuses(user: User) -> list:
     return STATUSES if user.role == ADMIN else [CONFIRMED, CANCELLED]
 
 
+# data retention
+class RetentionService:
+    """Removes personal details one year after graduation (stakeholder interview, UK GDPR storage
+    limitation). The admin can run it from the bookings page, and on a server a daily scheduled
+    job would run the command: flask --app run retention"""
+
+    def __init__(self, users: UserRepository, rules: Rules | None = None,
+                 clock: Callable[[], datetime] = datetime.now):
+        self.users, self.rules, self.clock = users, rules or Rules(), clock
+
+    def due(self) -> list:
+        graduated_by = self.clock().date() - timedelta(days=self.rules.retention_days)
+        return self.users.due_for_anonymising(graduated_by)
+
+    def run(self) -> list:
+        """Anonymise everyone who is due. Returns their user ids."""
+        due, now = self.due(), self.clock()
+        for user_id in due:
+            self.users.anonymise(user_id, now)
+        return due
+
+
 # Step 5: the service class
 class BookingService:
     """Receives its repositories and clock from outside (dependency injection), so tests can pass

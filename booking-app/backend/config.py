@@ -21,6 +21,7 @@ class Rules:
     check_in_opens_minutes: int = 15    # the card reader accepts a tap from 15 minutes before the start
     check_in_grace_minutes: int = 15    # no tap by 15 minutes after the start means a no show
     no_show_flag_limit: int = 2         # more than two no shows flags the person for the administrator
+    retention_days: int = 365           # personal details are removed this long after graduation
     underused_threshold: float = 0.30   # below 30% use counts as underused (analytics)
     min_group_size: int = 5             # smaller groups are merged in reports (privacy)
 
@@ -40,6 +41,8 @@ class Settings:
     database: str = field(default_factory=lambda: os.environ.get(
         "BOOKING_DB", str(Path(__file__).resolve().parent.parent / "instance" / "booking.db")))
     secret_key: str = field(default_factory=lambda: os.environ.get("BOOKING_SECRET", "dev-only-change-me"))
+    # demo (ID and password) now, university (Warwick single sign on) once IT connect it
+    login_mode: str = field(default_factory=lambda: os.environ.get("BOOKING_LOGIN", "demo"))
     rules: Rules = field(default_factory=Rules)
 
 

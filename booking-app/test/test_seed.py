@@ -88,3 +88,12 @@ def test_completed_bookings_were_checked_in_and_no_shows_were_not():
     rows = db.query("SELECT s.name, b.checked_in_at FROM bookings b JOIN booking_statuses s USING (status_id) "
                     "WHERE s.name IN ('Completed', 'No show')")
     assert all((name == "Completed") == (tapped is not None) for name, tapped in rows)
+
+
+def test_sample_data_has_graduates_for_the_retention_demo():
+    db, info = seeded()
+    old = db.one("SELECT COUNT(*) FROM users WHERE graduated_on <= date(?, '-365 days')",
+                 (info["term_start"].isoformat(),))[0]
+    recent = db.one("SELECT COUNT(*) FROM users WHERE graduated_on > date(?, '-365 days')",
+                    (info["term_start"].isoformat(),))[0]
+    assert old > 0 and recent > 0

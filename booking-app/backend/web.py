@@ -7,7 +7,7 @@ from flask import abort, current_app, g, redirect, render_template, request, ses
 
 from .database import Database
 from .repositories import (AuditRepository, BookingRepository, ResourceRepository, UserRepository)
-from .services import BookingService
+from .services import BookingService, RetentionService
 
 
 def get_db() -> Database:
@@ -26,6 +26,11 @@ def get_service() -> BookingService:
                                    AuditRepository(db), settings.rules, current_app.config["BOOKING_CLOCK"],
                                    term)
     return g.service
+
+
+def get_retention() -> RetentionService:
+    return RetentionService(UserRepository(get_db()), current_app.config["BOOKING_SETTINGS"].rules,
+                            current_app.config["BOOKING_CLOCK"])
 
 
 def current_user():

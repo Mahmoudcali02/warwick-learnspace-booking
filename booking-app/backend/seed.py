@@ -102,6 +102,13 @@ def seed(db: Database, today: date | None = None, students: int = 160, rng_seed:
         student_ids.append(users.add(uid, f"Sample Student {i + 1}", f"student{i + 1}@example.ac.uk",
                                      "student", course_id=course_ids[course], password_hash=shared_hash))
         student_dept[student_ids[-1]] = course_dept[course]
+    # graduates for the data retention demo. Four left over a year ago, so they are due for removal.
+    alumni = []
+    for i, days_ago in enumerate([420, 400, 390, 380, 60, 45]):
+        uid = users.add(f"u17{i:05d}0", f"Graduate {i + 1}", f"graduate{i + 1}@example.ac.uk", "student",
+                        course_id=course_ids[course_names[i % len(course_names)]], password_hash=shared_hash)
+        users.set_graduated(uid, today - timedelta(days=days_ago))
+        alumni.append((uid, days_ago))
     staff_ids = [users.add(f"staff{i + 2:02d}", f"Sample Staff {i + 1}", f"staff{i + 2}@example.ac.uk",
                            "staff", password_hash=shared_hash) for i in range(STAFF_MEMBERS)]
 
@@ -157,6 +164,11 @@ def seed(db: Database, today: date | None = None, students: int = 160, rng_seed:
     add_row(student_ids[0], rid_of["Library Study Room 2.04"], STATUS_CONFIRMED, demo_day, 4, 6)
     take(rid_of["Library Study Room 2.04"], student_ids[0], demo_day, 4, 6, True)
     user_upcoming[(student_ids[0], rid_of["Library Study Room 2.04"])] = 1
+
+    # an old completed booking for each graduate, from before they left
+    for n, (uid, days_ago) in enumerate(alumni):
+        add_row(uid, rid_of["Library Study Room 2.06"], STATUS_COMPLETED, today - timedelta(days=days_ago + 30),
+                2 + n % 3 * 2, 4 + n % 3 * 2)
 
     # a few bookings for the demo student so My bookings is not empty
     me = demo_ids["student"]

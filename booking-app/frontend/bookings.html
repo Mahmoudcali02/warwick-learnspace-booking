@@ -21,6 +21,19 @@
 </div>
 {% elif user.role == 'admin' %}
 <div class="alert info">Repeated no shows: nobody has more than {{ flag_limit }} missed bookings.</div>
+{% endif %}
+{% if user.role == 'admin' %}
+<div class="card spread" style="align-items:center">
+  <div>
+    <h2 style="font-size:16px;margin-bottom:4px">Data retention</h2>
+    {% if retention_due %}{{ retention_due }} {{ 'person' if retention_due == 1 else 'people' }} graduated over a year ago. Their personal details should now be removed.
+    {% else %}Nobody is due. Personal details are removed one year after graduation.{% endif %}
+  </div>
+  <form method="post" action="{{ url_for('main.run_retention') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <button class="btn ghost" type="submit">Remove personal details now</button>
+  </form>
+</div>
 {% elif my_no_shows %}
 <div class="alert {{ 'error' if my_no_shows > flag_limit else 'info' }}">
   You have missed {{ my_no_shows }} booking{{ 's' if my_no_shows > 1 }} without tapping your card. After {{ flag_limit }}, your account is flagged for review. Please cancel if you cannot come.

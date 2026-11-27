@@ -1,10 +1,10 @@
 """Service layer: clash detection, booking limit, permissions and the audit trail."""
-from datetime import date
+from datetime import date, datetime, time
 
 import pytest
 
-from backend.repositories import AuditRepository
-from backend.services import BookingError, PermissionDenied
+from backend.repositories import AuditRepository, UserRepository
+from backend.services import BookingError, PermissionDenied, RetentionService
 
 from .conftest import NOW, at, make
 
@@ -301,6 +301,35 @@ def test_more_than_two_no_shows_flags_the_person(world):
     service.close_past_bookings()
     assert [(u["university_id"], u["no_shows"]) for u in service.flagged_users()] == [("u2100001", 3)]
     assert service.no_show_count(world["ids"]["student"]) == 3
+
+
+# data retention: personal data is removed one year after graduation
+def retention(world, today):
+    return RetentionService(UserRepository(world["db"]), clock=lambda: datetime.combine(today, time(2, 0)))
+
+
+def test_graduates_are_anonymised_one_year_after_graduation(world):
+    users = UserRepository(world["db"])
+    booking = create(world)
+    users.set_graduated(world["ids"]["student"], date(2025, 11, 20))       # just over a year before NOW
+    users.set_graduated(world["ids"]["student2"], date(2026, 7, 1))        # graduated this summer
+    assert retention(world, date(2026, 11, 23)).run() == [world["ids"]["student"]]
+    assert users.get(world["ids"]["student"]) is None                      # no longer an active account
+    assert users.get(world["ids"]["student2"]).full_name == "Student Two"  # kept until next July
+    kept = world["service"].bookings.get(booking)
+    assert kept.user_university_id.startswith("removed") and kept.course == "MSc Applied AI"
+
+
+def test_anonymised_person_cannot_sign_in_and_retention_runs_once(world):
+    users = UserRepository(world["db"])
+    users.set_graduated(world["ids"]["student"], date(2025, 1, 1))
+    assert retention(world, date(2026, 11, 23)).run() == [world["ids"]["student"]]
+    assert users.password_hash("u2100001") is None
+    assert retention(world, date(2026, 11, 24)).run() == []
+
+
+def test_people_who_have_not_graduated_are_never_removed(world):
+    assert retention(world, date(2030, 1, 1)).run() == []
 
 
 # audit trail
