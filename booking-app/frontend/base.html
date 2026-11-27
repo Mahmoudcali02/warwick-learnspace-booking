@@ -23,6 +23,8 @@
     {% endif %}
     <a href="{{ url_for('main.bookings') }}" {% if page in ['main.bookings', 'main.edit_booking', 'main.delete_booking'] %}class="active" aria-current="page"{% endif %}>{{ 'Manage bookings' if user.role == 'admin' else 'My bookings' }}</a>
     {% if user.role == 'admin' %}
+    <a href="{{ url_for('main.admin_resources') }}" {% if page in ['main.admin_resources', 'main.resource_form'] %}class="active" aria-current="page"{% endif %}>Resources</a>
+    <a href="{{ url_for('main.admin_people') }}" {% if page == 'main.admin_people' %}class="active" aria-current="page"{% endif %}>People</a>
     <a href="{{ url_for('main.analytics') }}" {% if page == 'main.analytics' %}class="active" aria-current="page"{% endif %}>Analytics</a>
     {% endif %}
   </nav>

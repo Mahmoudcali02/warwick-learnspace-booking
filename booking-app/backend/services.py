@@ -6,9 +6,10 @@ from dataclasses import replace
 from datetime import datetime, timedelta
 from typing import Callable
 
-from .config import STATUSES, Rules
+from .config import AUDIENCES, RESOURCE_TYPES, STATUSES, Rules
 from .models import Booking, Resource, User
-from .repositories import AuditRepository, BookingRepository, ResourceRepository, UserRepository
+from .repositories import (AuditRepository, BookingRepository, ReferenceRepository, ResourceRepository,
+                           UserRepository)
 
 CONFIRMED, CANCELLED = "Confirmed", "Cancelled"
 ADMIN = "admin"
@@ -26,6 +27,14 @@ class BookingError(Exception):
 
 class PermissionDenied(Exception):
     pass
+
+
+class InvalidInput(Exception):
+    """A form had one or more problems. Holds every message, so the page can show them all."""
+
+    def __init__(self, messages: list):
+        super().__init__("; ".join(messages))
+        self.messages = messages
 
 
 # Step 4: pure rule functions
@@ -105,6 +114,75 @@ def can_change(user: User, booking: Booking) -> bool:
 def allowed_statuses(user: User) -> list:
     """Only the administrator records attendance. Everyone else may only confirm or cancel."""
     return STATUSES if user.role == ADMIN else [CONFIRMED, CANCELLED]
+
+
+# admin: resources
+class ResourceService:
+    """Lets the administrator add, change and take resources out of use without touching code."""
+
+    def __init__(self, resources: ResourceRepository, refs: ReferenceRepository, bookings: BookingRepository,
+                 clock: Callable[[], datetime] = datetime.now):
+        self.resources, self.refs, self.bookings, self.clock = resources, refs, bookings, clock
+
+    @staticmethod
+    def _admin_only(actor: User) -> None:
+        if actor.role != ADMIN:
+            raise PermissionDenied("Only the administrator manages resources.")
+
+    def clean(self, data: dict, resource_id=None) -> dict:
+        """Check every field of the form and return tidy values, or raise InvalidInput with all problems."""
+        errors, departments = [], self.refs.departments()
+        name = str(data.get("name", "")).strip()
+        if not name:
+            errors.append("Please enter a name.")
+        else:
+            same = self.resources.by_name(name)
+            if same and same.resource_id != resource_id:
+                errors.append(f"Another resource is already called {name}.")
+        location = str(data.get("location", "")).strip()
+        if not location:
+            errors.append("Please enter a location.")
+        capacity, units = str(data.get("capacity", "")).strip(), str(data.get("units", "1")).strip()
+        if not capacity.isdigit() or int(capacity) < 1:
+            errors.append("Capacity must be a whole number of 1 or more.")
+        if not units.isdigit() or not 1 <= int(units) <= 50:
+            errors.append("Units must be a whole number from 1 to 50.")
+        if data.get("type_name") not in RESOURCE_TYPES:
+            errors.append("Please choose a resource type from the list.")
+        if data.get("audience") not in AUDIENCES:
+            errors.append("Please choose who the resource is for.")
+        if data.get("department") not in departments:
+            errors.append("Please choose a department from the list.")
+        chosen = list(data.get("departments") or [])
+        if any(d not in departments for d in chosen):
+            errors.append("Please choose departments from the list.")
+        if errors:
+            raise InvalidInput(errors)
+        return {"name": name, "type_name": data["type_name"], "department_id": departments[data["department"]],
+                "location": location, "capacity": int(capacity), "units": int(units),
+                "accessible": bool(data.get("accessible")), "audience": data["audience"],
+                "access": [departments[d] for d in chosen]}
+
+    def save(self, actor: User, data: dict, resource_id=None) -> int:
+        """Add a new resource, or change one when resource_id is given. Returns its id."""
+        self._admin_only(actor)
+        v = self.clean(data, resource_id)
+        fields = (v["name"], v["type_name"], v["department_id"], v["location"], v["capacity"], v["units"],
+                  v["accessible"], v["audience"])
+        if resource_id is None:
+            resource_id = self.resources.add(*fields)
+        else:
+            self.resources.update(resource_id, *fields)
+        self.resources.set_access(resource_id, v["access"])
+        return resource_id
+
+    def set_active(self, actor: User, resource_id: int, active: bool) -> int:
+        """Take a resource out of use or bring it back. Returns how many upcoming bookings still use it,
+        so the administrator knows who to contact."""
+        self._admin_only(actor)
+        self.resources.set_active(resource_id, active)
+        upcoming = self.bookings.search(status=CONFIRMED, start=self.clock())
+        return len([b for b in upcoming if b.resource_id == resource_id])
 
 
 # data retention

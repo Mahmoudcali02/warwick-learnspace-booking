@@ -22,7 +22,7 @@ def to_frame(rows: list) -> pd.DataFrame:
     df["start_at"] = pd.to_datetime(df["start_at"], format="%Y-%m-%d %H:%M")
     df["end_at"] = pd.to_datetime(df["end_at"], format="%Y-%m-%d %H:%M")
     df["hours"] = (df["end_at"] - df["start_at"]).dt.total_seconds() / 3600
-    df["weekday"] = df["start_at"].dt.dayofweek
+    df["weekday"] = df["start_at"].dt.day_of_week
     return df
 
 

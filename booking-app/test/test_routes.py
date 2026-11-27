@@ -185,6 +185,27 @@ def test_analytics_page_charts_and_exports(client):
     assert client.get("/analytics/export.pdf").status_code == 404
 
 
+def test_analytics_charts_reuse_one_calculation(client):
+    login(client, "admin01")
+    cache = client.application.extensions["report_cache"]
+    client.get("/analytics")
+    reports = len(cache)
+    for name in ("most_booked", "heatmap", "weekly", "fairness", "utilisation"):
+        client.get(f"/analytics/chart/{name}.png")
+    assert len(cache) == reports + 5                    # five drawn charts kept, no new calculation
+    client.get("/analytics?period=term")
+    assert len(cache) == reports + 6                    # another period is a new report
+
+
+def test_bookings_are_shown_fifty_at_a_time(client):
+    login(client, "admin01")
+    page = client.get("/bookings").get_data(as_text=True)
+    assert re.search(r"Showing 1 to 50 of [\d,]+", page) and page.count("<tr>") == 51    # header and 50 rows
+    page = client.get("/bookings?page=2").get_data(as_text=True)
+    assert re.search(r"Showing 51 to 100 of", page)
+    assert client.get("/bookings?page=9999").status_code == 200       # past the end shows the last page
+
+
 def test_analytics_periods(client):
     login(client, "admin01")
     for period in ("to_date", "term", "30", "nonsense"):
@@ -196,6 +217,59 @@ def test_analytics_shows_how_many_are_flagged_not_who(client):
     page = client.get("/analytics").get_data(as_text=True)
     assert "with more than 2 no shows" in page and "See who on Manage bookings" in page
     assert "Sample Student" not in page                       # names stay on the admin bookings page
+
+
+def test_admin_adds_edits_and_deactivates_a_resource(client):
+    login(client, "admin01")
+    page = client.get("/admin/resources").get_data(as_text=True)
+    assert "Library Study Room 2.04" in page and "Add a resource" in page
+    form = {"name": "Seminar Room 3.01", "type_name": "Study room", "department": "Library",
+            "location": "Library, Floor 3", "capacity": "12", "units": "1", "accessible": "1",
+            "audience": "all", "csrf_token": token(client, "/admin/resources/new")}
+    page = client.post("/admin/resources/new", data=form, follow_redirects=True).get_data(as_text=True)
+    assert "Seminar Room 3.01 added." in page
+    resource_id = re.search(r'/admin/resources/(\d+)/edit">Edit<span class="sr-only"> Seminar Room 3.01', page).group(1)
+    form.update(audience="staff", csrf_token=token(client, f"/admin/resources/{resource_id}/edit"))
+    page = client.post(f"/admin/resources/{resource_id}/edit", data=form, follow_redirects=True).get_data(as_text=True)
+    assert "Seminar Room 3.01 saved." in page and "Staff only" in page
+    page = client.post(f"/admin/resources/{resource_id}/active", data={"active": "0",
+                       "csrf_token": token(client, "/admin/resources")}, follow_redirects=True).get_data(as_text=True)
+    assert "Seminar Room 3.01 is no longer bookable." in page
+
+
+def test_resource_form_shows_errors(client):
+    login(client, "admin01")
+    page = client.post("/admin/resources/new", data={"name": "", "capacity": "0", "units": "1",
+                       "type_name": "Study room", "department": "Library", "audience": "all",
+                       "csrf_token": token(client, "/admin/resources/new")}).get_data(as_text=True)
+    assert "Please enter a name." in page and "Capacity must be a whole number of 1 or more." in page
+
+
+def test_admin_sets_a_graduation_date(client):
+    login(client, "admin01")
+    page = client.get("/admin/people?q=u2100001").get_data(as_text=True)
+    assert "Demo Student" in page
+    user_id = re.search(r'/admin/people/(\d+)/graduation', page).group(1)
+    page = client.post(f"/admin/people/{user_id}/graduation", data={"graduated_on": "2026-07-15",
+                       "csrf_token": token(client, "/admin/people")}, follow_redirects=True).get_data(as_text=True)
+    assert "Graduation date saved for Demo Student." in page and "2026-07-15" in page
+
+
+def test_only_admin_opens_the_admin_pages(client):
+    for uid in ("u2100001", "staff01"):
+        login(client, uid)
+        for path in ("/admin/resources", "/admin/resources/new", "/admin/people"):
+            assert client.get(path).status_code == 403
+        client.post("/logout", data={"csrf_token": token(client, "/bookings")})
+
+
+def test_new_resource_shows_in_analytics_straight_away(client):
+    login(client, "admin01")
+    client.get("/analytics")                                  # a report is now cached
+    form = {"name": "Brand New Lab", "type_name": "Computer lab", "department": "WMG", "location": "IMC",
+            "capacity": "20", "units": "1", "audience": "all", "csrf_token": token(client, "/admin/resources/new")}
+    client.post("/admin/resources/new", data=form)
+    assert "Brand New Lab" in client.get("/analytics").get_data(as_text=True)   # listed as underused
 
 
 def test_student_cannot_delete_or_edit_others(client):
