@@ -1,4 +1,4 @@
-/* LearnSpace styles. Colours meet WCAG AA contrast on their backgrounds. */
+/* Learning Resources Booking: shared styles. Colours meet WCAG AA contrast on their backgrounds. */
 :root {
   --bg: #F4F6F9; --card: #FFFFFF; --ink: #1B2430; --muted: #4A5566; --line: #DDE3EA; --field: #C7D0DA;
   --accent: #1F5F8B; --accent-dark: #164766; --header: #1B2A3A; --free: #2F7D5B;
@@ -6,7 +6,7 @@
   --ok-ink: #1F5A3D; --info-bg: #EEF5FB; --info-line: #C9DDEE; --danger: #A3361F;
 }
 * { box-sizing: border-box; }
-body { margin: 0; background: var(--bg); color: var(--ink); font-family: Inter, system-ui, "Segoe UI", sans-serif; font-size: 15px; line-height: 1.45; }
+body { margin: 0; background: var(--bg); color: var(--ink); font-family: Inter, system-ui, -apple-system, "Segoe UI", sans-serif; font-size: 15px; line-height: 1.45; }
 a { color: var(--accent); } a:hover { color: var(--accent-dark); }
 :focus-visible { outline: 3px solid #F2B705; outline-offset: 2px; }
 .skip { position: absolute; left: -9999px; } .skip:focus { left: 12px; top: 12px; background: #fff; padding: 8px 12px; z-index: 10; }
@@ -30,6 +30,7 @@ h2 { margin: 0 0 10px; font-size: 17px; }
 .row { display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start; }
 .grow { flex: 999 1 540px; min-width: 0; } .side { flex: 1 1 280px; display: flex; flex-direction: column; gap: 14px; }
 .spread { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 12px; }
+.tag { font-size: 12px; color: #5A6575; background: #E8EDF3; padding: 3px 10px; border-radius: 999px; }
 
 form.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 14px; align-items: end; }
 form.two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
@@ -53,7 +54,7 @@ input[type=checkbox] { width: 20px; height: 20px; }
 .alert.success { background: var(--ok-bg); border-color: var(--ok-line); color: var(--ok-ink); }
 .alert.info { background: var(--info-bg); border-color: var(--info-line); }
 .alert ul { margin: 6px 0 0; padding-left: 20px; }
-.alts { display: flex; flex-direction: column; gap: 8px; } .alts form { margin: 0; }
+.alts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; } .alts form { margin: 0; }
 
 .result { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; justify-content: space-between; }
 .result h3 { margin: 0; font-size: 16px; } .result p { margin: 4px 0 0; font-size: 13px; color: var(--muted); }
@@ -80,10 +81,16 @@ td.mono { font-family: ui-monospace, Menlo, monospace; } td.actions { text-align
 td.actions form { display: inline; }
 .chip { display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; }
 .chip.Confirmed { background: #D6E6F3; color: #164766; } .chip.Completed { background: #E0F0E7; color: #1F5A3D; }
-.chip.Cancelled { background: #F6E0D3; color: #7A3A0C; } .chip.No.show { background: #ECE6F4; color: #4B3470; }
+.chip.Cancelled { background: #F6E0D3; color: #7A3A0C; } .chip.No.show, .chip.No-show { background: #ECE6F4; color: #4B3470; }
 
+.kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px; }
+.kpi p { margin: 0; } .kpi .l { font-size: 13px; color: var(--muted); font-weight: 600; }
+.kpi .v { font-size: 30px; font-weight: 700; letter-spacing: -0.02em; margin: 6px 0 2px; } .kpi .n { font-size: 12px; color: var(--muted); }
+.charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(460px, 1fr)); gap: 18px; }
+.charts img { width: 100%; height: auto; display: block; }
 .list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .list li { display: flex; justify-content: space-between; gap: 10px; border-bottom: 1px solid #EEF2F6; padding-bottom: 8px; }
+.warn { color: #9A4A10; font-weight: 600; } .good { color: var(--ok-ink); font-weight: 600; }
 .login { max-width: 420px; margin: 60px auto; }
-.foot { font-size: 13px; color: var(--muted); margin: 0; }
-@media (max-width: 640px) { header.top { padding: 12px 16px; } main { padding: 20px 16px 40px; } form.two { grid-template-columns: 1fr; } }
+.foot { font-size: 13px; color: var(--muted); display: flex; gap: 8px; align-items: center; margin: 0; }
+@media (max-width: 640px) { header.top { padding: 12px 16px; } main { padding: 20px 16px 40px; } form.two { grid-template-columns: 1fr; } .charts { grid-template-columns: 1fr; } }

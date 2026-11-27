@@ -269,6 +269,20 @@ class BookingRepository:
             sql, tuple(resource_ids) + (to_text(day_end), to_text(day_start)))]
 
 
+    def all_for_analytics(self) -> list:
+        """Rows for the analytics layer. Names, emails and university IDs are left out on purpose.
+        user_id is only used to count how many different people booked, and is never shown."""
+        return [dict(r) for r in self.db.query(
+            "SELECT b.booking_id, res.name AS resource, t.name AS resource_type, d.name AS department, "
+            "res.units, s.name AS status, COALESCE(c.name, 'Staff') AS course, b.user_id, "
+            "b.start_at, b.end_at FROM bookings b "
+            "JOIN resources res ON res.resource_id = b.resource_id "
+            "JOIN resource_types t ON t.type_id = res.type_id "
+            "JOIN departments d ON d.department_id = res.department_id "
+            "JOIN booking_statuses s ON s.status_id = b.status_id "
+            "JOIN users u ON u.user_id = b.user_id LEFT JOIN courses c ON c.course_id = u.course_id")]
+
+
 class AuditRepository:
     """Records who did what to which booking, and when."""
 

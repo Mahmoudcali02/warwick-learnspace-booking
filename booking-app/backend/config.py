@@ -22,6 +22,7 @@ class Rules:
     check_in_grace_minutes: int = 15    # no tap by 15 minutes after the start means a no show
     no_show_flag_limit: int = 2         # more than two no shows flags the person for the administrator
     retention_days: int = 365           # personal details are removed this long after graduation
+    report_hours: tuple = (8, 18)       # analytics measures use within the working day
     underused_threshold: float = 0.30   # below 30% use counts as underused (analytics)
     min_group_size: int = 5             # smaller groups are merged in reports (privacy)
 

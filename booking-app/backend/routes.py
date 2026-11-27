@@ -1,11 +1,13 @@
 """Page routes. Each view reads the request, calls the service layer and renders a template."""
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 
-from flask import Blueprint, abort, current_app, flash, redirect, render_template, request, url_for
+from flask import Blueprint, Response, abort, current_app, flash, redirect, render_template, request, url_for
 
+from . import analytics as an
+from . import charts
 from .config import REASONS, RESOURCE_TYPES, STATUSES
 from .models import Booking
-from .repositories import AuditRepository, BookingRepository, ResourceRepository
+from .repositories import AuditRepository, BookingRepository, ReferenceRepository, ResourceRepository
 from .services import (ADMIN, BOOKER_ROLES, REPORT_ROLES, BookingError, PermissionDenied, allowed_statuses,
                        can_change, can_see_full_ids, can_view_all)
 from .web import current_user, get_db, get_retention, get_service, login_required, roles_required
@@ -35,7 +37,10 @@ def show_id(university_id: str) -> str:
 @bp.route("/")
 @login_required
 def home():
-    if current_user().role in REPORT_ROLES:
+    role = current_user().role
+    if role == "manager":
+        return redirect(url_for("main.analytics"))
+    if role == ADMIN:
         return redirect(url_for("main.bookings"))
     return redirect(url_for("main.search"))
 
@@ -233,3 +238,82 @@ def delete_booking(booking_id):
         flash(f"Booking #{booking_id} deleted. The action was recorded in the activity log.", "success")
         return redirect(url_for("main.bookings"))
     return render_template("confirm_delete.html", booking=booking)
+
+
+# Step 8: analytics for managers and the administrator. Totals only, never individual people.
+PERIODS = {"to_date": "Term to date", "term": "Whole term", "30": "Last 30 days"}
+
+
+def _period():
+    db, today = get_db(), now().date()
+    term_start = date.fromisoformat(db.get_meta("term_start", (today - timedelta(weeks=6)).isoformat()))
+    term_end = date.fromisoformat(db.get_meta("term_end", (today + timedelta(weeks=4)).isoformat()))
+    key = request.args.get("period", "to_date")
+    if key not in PERIODS:
+        key = "to_date"
+    if key == "term":
+        start, end = term_start, term_end
+    elif key == "30":
+        start, end = today - timedelta(days=30), today
+    else:
+        start, end = term_start, min(today, term_end)
+    return key, start, end, term_start
+
+
+def _tables():
+    key, start, end, term_start = _period()
+    rules = get_service().rules
+    frame = an.in_period(an.to_frame(BookingRepository(get_db()).all_for_analytics()), start, end)
+    resources = ResourceRepository(get_db()).active()
+    tables = an.summary_tables(frame, resources, ReferenceRepository(get_db()).courses(), start, end,
+                               term_start, rules)
+    return key, start, end, frame, resources, tables
+
+
+@bp.route("/analytics")
+@roles_required(*REPORT_ROLES)
+def analytics():
+    key, start, end, frame, resources, tables = _tables()
+    rules = get_service().rules
+    busiest = an.busiest_slots(an.heatmap(frame, sum(r.units for r in resources), start, end, rules))
+    util = tables["Utilisation"]
+    return render_template("analytics.html", period=key, periods=PERIODS, label=an.period_label(start, end),
+                           k=an.kpis(frame), avg_util=float(util["utilisation"].mean()) if len(util) else 0.0,
+                           under=util[util["band"] == "Underused"].to_dict("records"),
+                           high=util[util["band"] == "High demand"].to_dict("records"),
+                           fairness=tables["Course fairness"].to_dict("records"),
+                           no_shows=tables["No shows by type"].to_dict("records"),
+                           flagged=len(get_service().flagged_users()), busiest=busiest,
+                           departments=tables["By department"].to_dict("records"))
+
+
+@bp.route("/analytics/chart/<name>.png")
+@roles_required(*REPORT_ROLES)
+def chart(name):
+    _key, start, end, frame, resources, tables = _tables()
+    rules = get_service().rules
+    makers = {
+        "most_booked": lambda: charts.most_booked_chart(tables["Most booked"].head(6)),
+        "heatmap": lambda: charts.heatmap_chart(an.heatmap(frame, sum(r.units for r in resources), start, end, rules)),
+        "weekly": lambda: charts.weekly_trend_chart(tables["Weekly trend"]),
+        "fairness": lambda: charts.fairness_chart(tables["Course fairness"]),
+        "utilisation": lambda: charts.utilisation_chart(tables["Utilisation"], rules.underused_threshold),
+    }
+    if name not in makers:
+        abort(404)
+    return Response(makers[name](), mimetype="image/png", headers={"Cache-Control": "no-store"})
+
+
+@bp.route("/analytics/export.<fmt>")
+@roles_required(*REPORT_ROLES)
+def export(fmt):
+    _key, start, end, _frame, _resources, tables = _tables()
+    stamp = f"{start:%Y%m%d}_{end:%Y%m%d}"
+    if fmt == "csv":
+        return Response(an.to_csv(tables), mimetype="text/csv",
+                        headers={"Content-Disposition": f"attachment; filename=learnspace_report_{stamp}.csv"})
+    if fmt == "xlsx":
+        return Response(an.to_excel(tables),
+                        mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        headers={"Content-Disposition": f"attachment; filename=learnspace_report_{stamp}.xlsx"})
+    abort(404)

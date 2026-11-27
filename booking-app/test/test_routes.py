@@ -46,7 +46,7 @@ def login(client, uid):
 
 
 def test_pages_need_login(client):
-    for path in ["/search", "/bookings", "/bookings/new"]:
+    for path in ["/search", "/bookings", "/bookings/new", "/analytics"]:
         response = client.get(path)
         assert response.status_code == 302 and "/login" in response.headers["Location"]
 
@@ -145,6 +145,48 @@ def test_university_login_mode_signs_in_from_the_sign_on_server(db_file, tmp_pat
     assert response.status_code == 302 and response.headers["Location"] == "/"
     page = sso.get("/login").get_data(as_text=True)          # a new visitor without a sign on identity
     assert "Sign in with your Warwick account" in page and 'name="password"' not in page
+
+
+def test_manager_lands_on_analytics_and_cannot_book(client):
+    login(client, "manager01")
+    assert client.get("/").headers["Location"].endswith("/analytics")
+    assert client.get("/bookings/new").status_code == 403
+
+
+def test_students_and_staff_cannot_open_analytics(client):
+    for uid in ("u2100001", "staff01"):
+        login(client, uid)
+        assert client.get("/analytics").status_code == 403
+        assert client.get("/analytics/export.xlsx").status_code == 403
+        client.post("/logout", data={"csrf_token": token(client, "/bookings")})
+
+
+def test_analytics_page_charts_and_exports(client):
+    login(client, "manager01")
+    page = client.get("/analytics").get_data(as_text=True)
+    assert "Resource usage analytics" in page and "Underused resources" in page
+    assert "u2100001" not in page and "Sample Student" not in page          # totals only, no people
+    for name in ("most_booked", "heatmap", "weekly", "fairness", "utilisation"):
+        response = client.get(f"/analytics/chart/{name}.png")
+        assert response.status_code == 200 and response.data[:4] == b"\x89PNG"
+    assert client.get("/analytics/chart/unknown.png").status_code == 404
+    csv = client.get("/analytics/export.csv")
+    assert csv.status_code == 200 and b"# Utilisation" in csv.data and b"Sample Student" not in csv.data
+    xlsx = client.get("/analytics/export.xlsx?period=term")
+    assert xlsx.status_code == 200 and xlsx.data[:2] == b"PK"            # an Excel file is a zip
+    assert client.get("/analytics/export.pdf").status_code == 404
+
+
+def test_analytics_periods(client):
+    login(client, "manager01")
+    for period in ("to_date", "term", "30", "nonsense"):
+        assert client.get(f"/analytics?period={period}").status_code == 200
+
+
+def test_manager_sees_how_many_are_flagged_but_only_admin_sees_who(client):
+    login(client, "manager01")
+    page = client.get("/analytics").get_data(as_text=True)
+    assert "people with more than 2 no shows" in page and "Sample Student" not in page
 
 
 def test_student_cannot_delete_or_edit_others(client):
