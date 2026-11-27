@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block title %}Resources · LearnSpace{% endblock %}
+{% block content %}
+<div class="spread">
+  <div>
+    <h1>Resources</h1>
+    <p class="lead">Add rooms, labs and equipment, decide who may book them, and take them out of use.</p>
+  </div>
+  <a class="btn" href="{{ url_for('main.resource_form') }}">Add a resource</a>
+</div>
+
+<div class="card tablewrap">
+  <table>
+    <caption class="sr-only">Every resource, including ones not in use</caption>
+    <thead><tr>
+      <th scope="col">Resource</th><th scope="col">Type</th><th scope="col">Department</th>
+      <th scope="col">Capacity</th><th scope="col">Who can book</th><th scope="col">Status</th>
+      <th scope="col" style="text-align:right">Actions</th>
+    </tr></thead>
+    <tbody>
+    {% for r in resources %}
+      <tr>
+        <td style="font-weight:600">{{ r.name }}<br><small style="font-weight:400;color:#5A6575">{{ r.location }}{% if r.accessible %} · Step free{% endif %}</small></td>
+        <td>{{ r.type_name }}</td>
+        <td>{{ r.department }}</td>
+        <td>{{ r.capacity }}{% if r.units > 1 %} · {{ r.units }} units{% endif %}</td>
+        <td>{{ {'all': 'Everyone', 'students': 'Students only', 'staff': 'Staff only'}[r.audience] }}{% if r.departments %}<br><small>{{ r.departments|join(', ') }} students</small>{% endif %}</td>
+        <td><span class="chip {{ 'Confirmed' if r.is_active else 'Cancelled' }}">{{ 'In use' if r.is_active else 'Not in use' }}</span></td>
+        <td class="actions">
+          <a class="btn ghost small" href="{{ url_for('main.resource_form', resource_id=r.resource_id) }}">Edit<span class="sr-only"> {{ r.name }}</span></a>
+          <form method="post" action="{{ url_for('main.resource_active', resource_id=r.resource_id) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="active" value="{{ '0' if r.is_active else '1' }}">
+            <button class="btn {{ 'plain' if r.is_active else 'ghost' }} small" type="submit">{{ 'Take out of use' if r.is_active else 'Bring back' }}<span class="sr-only"> {{ r.name }}</span></button>
+          </form>
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+<p class="foot">Resources are never deleted, so past bookings and the reports stay complete. A resource taken out of use cannot be booked or found in search.</p>
+{% endblock %}

@@ -8,7 +8,10 @@ from . import charts
 from .config import REASONS, RESOURCE_TYPES, STATUSES
 from .models import Booking
 from .repositories import AuditRepository, BookingRepository, ReferenceRepository, ResourceRepository
-from .services import (ADMIN, BOOKER_ROLES, REPORT_ROLES, BookingError, PermissionDenied, allowed_statuses,
+from .config import AUDIENCES
+from .repositories import UserRepository
+from .services import (ADMIN, BOOKER_ROLES, REPORT_ROLES, BookingError, InvalidInput, PermissionDenied,
+                       ResourceService, allowed_statuses,
                        can_change, can_see_full_ids, can_view_all)
 from .web import current_user, get_db, get_retention, get_service, login_required, roles_required
 
@@ -267,7 +270,7 @@ def _period():
 def _report_key():
     key, start, end, _term_start = _period()
     return (current_app.config["BOOKING_SETTINGS"].database, key, start, end,
-            BookingRepository(get_db()).fingerprint())
+            BookingRepository(get_db()).fingerprint(), ResourceRepository(get_db()).version())
 
 
 def _build_report():
@@ -334,3 +337,84 @@ def export(fmt):
                         mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                         headers={"Content-Disposition": f"attachment; filename=learnspace_report_{stamp}.xlsx"})
     abort(404)
+
+
+# admin: resources and people
+def _resource_tools() -> ResourceService:
+    db = get_db()
+    return ResourceService(ResourceRepository(db), ReferenceRepository(db), BookingRepository(db),
+                           clock=current_app.config["BOOKING_CLOCK"])
+
+
+@bp.route("/admin/resources")
+@roles_required(ADMIN)
+def admin_resources():
+    return render_template("admin_resources.html", resources=ResourceRepository(get_db()).all())
+
+
+@bp.route("/admin/resources/new", methods=["GET", "POST"])
+@bp.route("/admin/resources/<int:resource_id>/edit", methods=["GET", "POST"])
+@roles_required(ADMIN)
+def resource_form(resource_id=None):
+    resource = ResourceRepository(get_db()).get(resource_id) if resource_id else None
+    if resource_id and resource is None:
+        abort(404)
+    errors = []
+    if request.method == "POST":
+        data = {**request.form.to_dict(), "accessible": "accessible" in request.form,
+                "departments": request.form.getlist("departments")}
+        try:
+            _resource_tools().save(current_user(), data, resource_id)
+            flash(f"{data['name'].strip()} {'saved' if resource_id else 'added'}.", "success")
+            return redirect(url_for("main.admin_resources"))
+        except InvalidInput as err:
+            errors = err.messages
+    elif resource:
+        data = {"name": resource.name, "type_name": resource.type_name, "department": resource.department,
+                "location": resource.location, "capacity": resource.capacity, "units": resource.units,
+                "accessible": resource.accessible, "audience": resource.audience,
+                "departments": list(resource.departments)}
+    else:
+        data = {"name": "", "type_name": RESOURCE_TYPES[0], "department": "", "location": "", "capacity": "",
+                "units": 1, "accessible": True, "audience": "all", "departments": []}
+    return render_template("resource_form.html", data=data, errors=errors, resource=resource,
+                           types=RESOURCE_TYPES, audiences=AUDIENCES,
+                           departments=list(ReferenceRepository(get_db()).departments()))
+
+
+@bp.route("/admin/resources/<int:resource_id>/active", methods=["POST"])
+@roles_required(ADMIN)
+def resource_active(resource_id):
+    resource = ResourceRepository(get_db()).get(resource_id)
+    if resource is None:
+        abort(404)
+    active = request.form.get("active") == "1"
+    upcoming = _resource_tools().set_active(current_user(), resource_id, active)
+    message = f"{resource.name} is bookable again." if active else f"{resource.name} is no longer bookable."
+    if not active and upcoming:
+        message += f" {upcoming} upcoming booking{'s' if upcoming > 1 else ''} still use it. Please contact those people."
+    flash(message, "success")
+    return redirect(url_for("main.admin_resources"))
+
+
+@bp.route("/admin/people")
+@roles_required(ADMIN)
+def admin_people():
+    text = request.args.get("q", "")[:60]
+    return render_template("admin_people.html", people=UserRepository(get_db()).students(text), q=text)
+
+
+@bp.route("/admin/people/<int:user_id>/graduation", methods=["POST"])
+@roles_required(ADMIN)
+def set_graduation(user_id):
+    users = UserRepository(get_db())
+    person = users.get(user_id)
+    if person is None or person.role != "student":
+        abort(404)
+    value = request.form.get("graduated_on", "").strip()
+    try:
+        users.set_graduated(user_id, date.fromisoformat(value) if value else None)
+        flash(f"Graduation date saved for {person.full_name}.", "success")
+    except ValueError:
+        flash("Please enter the date as day, month and year.", "error")
+    return redirect(url_for("main.admin_people", q=request.form.get("q") or person.university_id))

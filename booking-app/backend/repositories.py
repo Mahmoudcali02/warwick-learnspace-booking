@@ -45,6 +45,10 @@ class ReferenceRepository:
     def courses(self) -> list:
         return [dict(r) for r in self.db.query("SELECT name, enrolled FROM courses ORDER BY name")]
 
+    def departments(self) -> dict:
+        """Department name to id, in name order. Used by the admin resource form."""
+        return {name: i for i, name in self.db.query("SELECT department_id, name FROM departments ORDER BY name")}
+
 
 class UserRepository:
     def __init__(self, db: Database):
@@ -80,8 +84,20 @@ class UserRepository:
         return self._select("u.university_id = ?", (university_id,))
 
     def set_graduated(self, user_id: int, on) -> None:
+        """Set the graduation date, or clear it with None."""
         with self.db.transaction():
-            self.db.execute("UPDATE users SET graduated_on = ? WHERE user_id = ?", (on.isoformat(), user_id))
+            self.db.execute("UPDATE users SET graduated_on = ? WHERE user_id = ?",
+                            (on.isoformat() if on else None, user_id))
+
+    def students(self, text: str = "", limit: int = 50) -> list:
+        """Students for the admin people page, searched by university ID or name."""
+        like = f"%{text.strip()}%"
+        return [dict(r) for r in self.db.query(
+            "SELECT u.user_id, u.university_id, u.full_name, COALESCE(c.name, '') AS course, u.graduated_on, "
+            "u.is_active, u.anonymised_at FROM users u JOIN roles ro ON ro.role_id = u.role_id "
+            "LEFT JOIN courses c ON c.course_id = u.course_id "
+            "WHERE ro.name = 'student' AND (u.university_id LIKE ? OR u.full_name LIKE ?) "
+            "ORDER BY u.university_id LIMIT ?", (like, like, limit))]
 
     def due_for_anonymising(self, graduated_by) -> list:
         """People who graduated on or before this date and still hold personal details."""
@@ -112,17 +128,60 @@ class ResourceRepository:
     def add(self, name, type_name, department_id, location, capacity,
             units=1, accessible=True, audience="all") -> int:
         with self.db.transaction():
-            return self.db.execute(
+            new_id = self.db.execute(
                 "INSERT INTO resources(name, type_id, department_id, location, capacity, units, accessible, "
                 "audience) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                 (name, self.db.lookup_id("resource_types", type_name), department_id,
                  location, capacity, units, int(accessible), audience)).lastrowid
+        self._changed()
+        return new_id
 
     def restrict(self, resource_id: int, department_ids: list) -> None:
         """Only students on courses in these departments may book this resource."""
         with self.db.transaction():
             self.db.conn.executemany("INSERT OR IGNORE INTO resource_access(resource_id, department_id) "
                                      "VALUES (?, ?)", [(resource_id, d) for d in department_ids])
+        self._changed()
+
+    def update(self, resource_id, name, type_name, department_id, location, capacity, units,
+               accessible, audience) -> None:
+        with self.db.transaction():
+            self.db.execute(
+                "UPDATE resources SET name = ?, type_id = ?, department_id = ?, location = ?, capacity = ?, "
+                "units = ?, accessible = ?, audience = ? WHERE resource_id = ?",
+                (name, self.db.lookup_id("resource_types", type_name), department_id, location, capacity,
+                 units, int(accessible), audience, resource_id))
+        self._changed()
+
+    def set_access(self, resource_id: int, department_ids: list) -> None:
+        """Replace the list of departments whose students may book. An empty list opens it to all."""
+        with self.db.transaction():
+            self.db.execute("DELETE FROM resource_access WHERE resource_id = ?", (resource_id,))
+            self.db.conn.executemany("INSERT INTO resource_access(resource_id, department_id) VALUES (?, ?)",
+                                     [(resource_id, d) for d in department_ids])
+        self._changed()
+
+    def set_active(self, resource_id: int, active: bool) -> None:
+        """Take a resource out of use, or bring it back. Resources are never deleted, so the booking
+        history and the reports stay complete."""
+        with self.db.transaction():
+            self.db.execute("UPDATE resources SET is_active = ? WHERE resource_id = ?", (int(active), resource_id))
+        self._changed()
+
+    def _changed(self) -> None:
+        """Count every change, so cached reports know when the list of resources is out of date."""
+        self.db.set_meta("resources_version", str(int(self.db.get_meta("resources_version", "0")) + 1))
+
+    def version(self) -> str:
+        return self.db.get_meta("resources_version", "0")
+
+    def all(self) -> list:
+        """Every resource, including ones taken out of use. For the admin page."""
+        return self._rows()
+
+    def by_name(self, name: str):
+        found = self._rows("r.name = ?", (name,))
+        return found[0] if found else None
 
     def _rows(self, where: str = "1 = 1", params=()) -> list:
         rows = self.db.query(

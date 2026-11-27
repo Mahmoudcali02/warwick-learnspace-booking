@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block title %}{{ 'Edit ' ~ resource.name if resource else 'Add a resource' }} · LearnSpace{% endblock %}
+{% block content %}
+<a href="{{ url_for('main.admin_resources') }}" style="font-weight:600;text-decoration:none">← Back to resources</a>
+<h1>{{ 'Edit ' ~ resource.name if resource else 'Add a resource' }}</h1>
+
+<form class="card two" method="post" aria-label="Resource details" novalidate>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <label class="full">Name <input name="name" value="{{ data.name }}" required maxlength="80"></label>
+  <label>Type
+    <select name="type_name">{% for t in types %}<option {% if t == data.type_name %}selected{% endif %}>{{ t }}</option>{% endfor %}</select>
+  </label>
+  <label>Department that owns it
+    <select name="department"><option value="">Choose a department</option>{% for d in departments %}<option {% if d == data.department %}selected{% endif %}>{{ d }}</option>{% endfor %}</select>
+  </label>
+  <label class="full">Location <input name="location" value="{{ data.location }}" required maxlength="120"></label>
+  <label>Capacity (people) <input name="capacity" type="number" min="1" value="{{ data.capacity }}" required></label>
+  <label>Units (for example 6 laptops) <input name="units" type="number" min="1" max="50" value="{{ data.units }}" required></label>
+  <label>Who can book it
+    <select name="audience">{% for a in audiences %}<option value="{{ a }}" {% if a == data.audience %}selected{% endif %}>{{ {'all': 'Everyone', 'students': 'Students only', 'staff': 'Staff only'}[a] }}</option>{% endfor %}</select>
+  </label>
+  <label class="check"><input type="checkbox" name="accessible" value="1" {% if data.accessible %}checked{% endif %}> Step free access</label>
+  <fieldset class="full" style="border:1px solid #D5DCE4;border-radius:10px;padding:12px 16px">
+    <legend style="font-weight:600;padding:0 6px">Only students from these departments (leave empty for all departments)</legend>
+    <div style="display:flex;flex-wrap:wrap;gap:8px 20px">
+      {% for d in departments %}<label class="check"><input type="checkbox" name="departments" value="{{ d }}" {% if d in data.departments %}checked{% endif %}> {{ d }}</label>{% endfor %}
+    </div>
+  </fieldset>
+
+  {% if errors %}
+  <div class="alert error full" role="alert">
+    <strong>The resource could not be saved.</strong>
+    <ul>{% for e in errors %}<li>{{ e }}</li>{% endfor %}</ul>
+  </div>
+  {% endif %}
+
+  <div class="full" style="display:flex;gap:10px;justify-content:flex-end">
+    <a class="btn plain" href="{{ url_for('main.admin_resources') }}">Cancel</a>
+    <button class="btn" type="submit">{{ 'Save changes' if resource else 'Add resource' }}</button>
+  </div>
+</form>
+{% endblock %}

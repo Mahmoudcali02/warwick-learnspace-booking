@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% block title %}People · LearnSpace{% endblock %}
+{% block content %}
+<div>
+  <h1>Students and graduation dates</h1>
+  <p class="lead">Personal details are removed one year after the graduation date. Set or change the date here.</p>
+</div>
+
+<form class="card" method="get" role="search" style="display:flex;gap:8px">
+  <label class="sr-only" for="q">Search students</label>
+  <input id="q" type="search" name="q" value="{{ q }}" placeholder="University ID or name" style="flex:1">
+  <button class="btn ghost" type="submit">Search</button>
+</form>
+
+<div class="card tablewrap">
+  <table>
+    <caption class="sr-only">Students, first 50 that match</caption>
+    <thead><tr>
+      <th scope="col">University ID</th><th scope="col">Name</th><th scope="col">Course</th>
+      <th scope="col">Graduation date</th><th scope="col">Status</th>
+    </tr></thead>
+    <tbody>
+    {% for p in people %}
+      <tr>
+        <td class="mono">{{ p.university_id }}</td>
+        <td>{{ p.full_name }}</td>
+        <td>{{ p.course }}</td>
+        <td>
+          {% if p.is_active %}
+          <form method="post" action="{{ url_for('main.set_graduation', user_id=p.user_id) }}" style="display:flex;gap:6px">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="q" value="{{ q }}">
+            <label class="sr-only" for="g{{ p.user_id }}">Graduation date for {{ p.full_name }}</label>
+            <input id="g{{ p.user_id }}" type="date" name="graduated_on" value="{{ p.graduated_on or '' }}">
+            <button class="btn ghost small" type="submit">Save</button>
+          </form>
+          {% else %}{{ p.graduated_on }}{% endif %}
+        </td>
+        <td><span class="chip {{ 'Confirmed' if p.is_active else 'Cancelled' }}">{{ 'Active' if p.is_active else 'Details removed' }}</span></td>
+      </tr>
+    {% else %}
+      <tr><td colspan="5">No students match this search.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+<p class="foot">Showing up to 50 students. Search by ID or name to find others.</p>
+{% endblock %}
