@@ -22,10 +22,12 @@
     <a href="{{ url_for('main.search') }}" {% if page in ['main.search', 'main.new_booking'] %}class="active" aria-current="page"{% endif %}>Find a space</a>
     {% endif %}
     <a href="{{ url_for('main.bookings') }}" {% if page in ['main.bookings', 'main.edit_booking', 'main.delete_booking'] %}class="active" aria-current="page"{% endif %}>{{ 'Manage bookings' if user.role == 'admin' else 'My bookings' }}</a>
-    {# Step 8 adds the Analytics link here #}
+    {% if user.role == 'admin' %}
+    <a href="{{ url_for('main.analytics') }}" {% if page == 'main.analytics' %}class="active" aria-current="page"{% endif %}>Analytics</a>
+    {% endif %}
   </nav>
   <div class="who">
-    <span class="role {{ user.role }}">{{ 'Resources manager' if user.role == 'manager' else user.role }}</span>
+    <span class="role {{ user.role }}">{{ user.role }}</span>
     <span>{{ user.full_name }}</span>
     <form method="post" action="{{ url_for('auth.logout') }}">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">

@@ -128,3 +128,20 @@ def test_anonymise_removes_personal_details_but_keeps_counts(world, repo):
     assert row["university_id"].startswith("removed") and row["is_active"] == 0 and row["anonymised_at"]
     assert repo.get(new_id).notes == ""                     # free text could hold personal details
     assert repo.get(new_id).course == "MSc Applied AI"      # course kept for the anonymous reports
+
+
+# speed
+def test_count_by_status(world, repo):
+    repo.add(make(world), NOW)
+    repo.add(make(world, start="13:00", end="14:00", status="Cancelled"), NOW)
+    repo.add(make(world, who="student2", what="room2"), NOW)
+    assert repo.count_by_status() == {"Confirmed": 2, "Cancelled": 1}
+    assert repo.count_by_status(user_id=world["ids"]["student"]) == {"Confirmed": 1, "Cancelled": 1}
+
+
+def test_fingerprint_changes_when_bookings_change(world, repo):
+    before = repo.fingerprint()
+    new_id = repo.add(make(world), NOW)
+    after_add = repo.fingerprint()
+    repo.update(replace(repo.get(new_id), status="Cancelled"), at("09:30"))
+    assert len({before, after_add, repo.fingerprint()}) == 3

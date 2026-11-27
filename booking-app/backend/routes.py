@@ -1,11 +1,13 @@
 """Page routes. Each view reads the request, calls the service layer and renders a template."""
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 
-from flask import Blueprint, abort, current_app, flash, redirect, render_template, request, url_for
+from flask import Blueprint, Response, abort, current_app, flash, redirect, render_template, request, url_for
 
+from . import analytics as an
+from . import charts
 from .config import REASONS, RESOURCE_TYPES, STATUSES
 from .models import Booking
-from .repositories import AuditRepository, BookingRepository, ResourceRepository
+from .repositories import AuditRepository, BookingRepository, ReferenceRepository, ResourceRepository
 from .services import (ADMIN, BOOKER_ROLES, REPORT_ROLES, BookingError, PermissionDenied, allowed_statuses,
                        can_change, can_see_full_ids, can_view_all)
 from .web import current_user, get_db, get_retention, get_service, login_required, roles_required
@@ -27,7 +29,7 @@ def parse_dt(day: str, clock: str):
 @bp.app_template_filter("show_id")
 def show_id(university_id: str) -> str:
     """Admins see full IDs. Everyone else sees a masked ID (data minimisation)."""
-    if can_see_full_ids(current_user()) or university_id.startswith(("staff", "manager", "admin")):
+    if can_see_full_ids(current_user()) or university_id.startswith(("staff", "admin")):
         return university_id
     return university_id[:3] + "••••" + university_id[-1]
 
@@ -35,7 +37,7 @@ def show_id(university_id: str) -> str:
 @bp.route("/")
 @login_required
 def home():
-    if current_user().role in REPORT_ROLES:
+    if current_user().role == ADMIN:
         return redirect(url_for("main.bookings"))
     return redirect(url_for("main.search"))
 
@@ -65,6 +67,9 @@ def search():
                            upcoming=upcoming, start=start, end=end)
 
 
+PER_PAGE = 50
+
+
 @bp.route("/bookings")
 @login_required
 def bookings():
@@ -72,15 +77,19 @@ def bookings():
     status = request.args.get("status") if request.args.get("status") in STATUSES else None
     text = request.args.get("q", "")[:60]
     service = get_service()
-    rows = service.list_for(user, status=status, text=text)
+    everything = service.list_for(user, status=status, text=text)
+    pages = max(1, -(-len(everything) // PER_PAGE))                     # round up
+    page = min(max(request.args.get("page", 1, type=int), 1), pages)
+    rows = everything[(page - 1) * PER_PAGE: page * PER_PAGE]           # the browser only draws 50 rows
     owner = None if can_view_all(user) else user.user_id
-    counts = {s: len(service.bookings.search(status=s, user_id=owner)) for s in STATUSES}
+    counts = service.bookings.count_by_status(user_id=owner)
     can_tap = {b.booking_id for b in rows if service.can_check_in_now(user, b)}
     flagged = service.flagged_users() if user.role == ADMIN else []
     retention_due = len(get_retention().due()) if user.role == ADMIN else 0
     return render_template("bookings.html", rows=rows, status=status, q=text, counts=counts, statuses=STATUSES,
                            can_tap=can_tap, flagged=flagged, my_no_shows=service.no_show_count(user.user_id),
-                           flag_limit=service.rules.no_show_flag_limit, retention_due=retention_due)
+                           flag_limit=service.rules.no_show_flag_limit, retention_due=retention_due,
+                           page_no=page, pages=pages, total=len(everything), first=(page - 1) * PER_PAGE + 1)
 
 
 def _form_context(resource_id, day, start, end, reason, notes, errors=None,
@@ -233,3 +242,95 @@ def delete_booking(booking_id):
         flash(f"Booking #{booking_id} deleted. The action was recorded in the activity log.", "success")
         return redirect(url_for("main.bookings"))
     return render_template("confirm_delete.html", booking=booking)
+
+
+# Step 8: analytics for the administrator. Totals only, never individual people.
+PERIODS = {"to_date": "Term to date", "term": "Whole term", "30": "Last 30 days"}
+
+
+def _period():
+    db, today = get_db(), now().date()
+    term_start = date.fromisoformat(db.get_meta("term_start", (today - timedelta(weeks=6)).isoformat()))
+    term_end = date.fromisoformat(db.get_meta("term_end", (today + timedelta(weeks=4)).isoformat()))
+    key = request.args.get("period", "to_date")
+    if key not in PERIODS:
+        key = "to_date"
+    if key == "term":
+        start, end = term_start, term_end
+    elif key == "30":
+        start, end = today - timedelta(days=30), today
+    else:
+        start, end = term_start, min(today, term_end)
+    return key, start, end, term_start
+
+
+def _report_key():
+    key, start, end, _term_start = _period()
+    return (current_app.config["BOOKING_SETTINGS"].database, key, start, end,
+            BookingRepository(get_db()).fingerprint())
+
+
+def _build_report():
+    """Every table and the heatmap for the chosen period. Built once, then reused from the cache."""
+    key, start, end, term_start = _period()
+    rules = get_service().rules
+    frame = an.in_period(an.to_frame(BookingRepository(get_db()).all_for_analytics()), start, end)
+    resources = ResourceRepository(get_db()).active()
+    tables = an.summary_tables(frame, resources, ReferenceRepository(get_db()).courses(), start, end,
+                               term_start, rules)
+    grid = an.heatmap(frame, sum(r.units for r in resources), start, end, rules)
+    return {"key": key, "start": start, "end": end, "frame": frame, "tables": tables, "grid": grid}
+
+
+def _report():
+    return current_app.extensions["report_cache"].get(_report_key(), _build_report)
+
+
+@bp.route("/analytics")
+@roles_required(*REPORT_ROLES)
+def analytics():
+    report = _report()
+    tables, util = report["tables"], report["tables"]["Utilisation"]
+    return render_template("analytics.html", period=report["key"], periods=PERIODS,
+                           label=an.period_label(report["start"], report["end"]),
+                           k=an.kpis(report["frame"]), avg_util=float(util["utilisation"].mean()) if len(util) else 0.0,
+                           under=util[util["band"] == "Underused"].to_dict("records"),
+                           high=util[util["band"] == "High demand"].to_dict("records"),
+                           fairness=tables["Course fairness"].to_dict("records"),
+                           no_shows=tables["No shows by type"].to_dict("records"),
+                           flagged=len(get_service().flagged_users()), busiest=an.busiest_slots(report["grid"]),
+                           departments=tables["By department"].to_dict("records"))
+
+
+@bp.route("/analytics/chart/<name>.png")
+@roles_required(*REPORT_ROLES)
+def chart(name):
+    report, rules = _report(), get_service().rules
+    tables = report["tables"]
+    makers = {
+        "most_booked": lambda: charts.most_booked_chart(tables["Most booked"].head(6)),
+        "heatmap": lambda: charts.heatmap_chart(report["grid"]),
+        "weekly": lambda: charts.weekly_trend_chart(tables["Weekly trend"]),
+        "fairness": lambda: charts.fairness_chart(tables["Course fairness"]),
+        "utilisation": lambda: charts.utilisation_chart(tables["Utilisation"], rules.underused_threshold),
+    }
+    if name not in makers:
+        abort(404)
+    png = current_app.extensions["report_cache"].get(_report_key() + (name,), makers[name])   # drawn once
+    return Response(png, mimetype="image/png", headers={"Cache-Control": "no-store"})
+
+
+@bp.route("/analytics/export.<fmt>")
+@roles_required(*REPORT_ROLES)
+def export(fmt):
+    report = _report()
+    start, end, tables = report["start"], report["end"], report["tables"]
+    stamp = f"{start:%Y%m%d}_{end:%Y%m%d}"
+    if fmt == "csv":
+        return Response(an.to_csv(tables), mimetype="text/csv",
+                        headers={"Content-Disposition": f"attachment; filename=learnspace_report_{stamp}.csv"})
+    if fmt == "xlsx":
+        return Response(an.to_excel(tables),
+                        mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        headers={"Content-Disposition": f"attachment; filename=learnspace_report_{stamp}.xlsx"})
+    abort(404)

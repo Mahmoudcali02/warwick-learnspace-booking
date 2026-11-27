@@ -157,18 +157,12 @@ def test_staff_cannot_book_for_a_student(world):
         create(world, actor="staff", who="student")
 
 
-def test_manager_cannot_create(world):
-    with pytest.raises(PermissionDenied):
-        create(world, actor="manager", who="manager")
-
-
 def test_only_admin_sees_other_peoples_bookings(world):
     create(world)
     create(world, who="student2", actor="student2", what="room2")
     create(world, who="staff", actor="staff", what="laptops")
     assert len(world["service"].list_for(world["get"]("student"))) == 1
     assert len(world["service"].list_for(world["get"]("staff"))) == 1       # only their own
-    assert len(world["service"].list_for(world["get"]("manager"))) == 0     # reports only
     assert len(world["service"].list_for(world["get"]("admin"))) == 3
 
 
@@ -207,7 +201,7 @@ def test_only_admin_records_attendance(world):
 
 def test_only_admin_deletes(world):
     booking = create(world)
-    for role in ("student", "staff", "manager"):
+    for role in ("student", "staff"):
         with pytest.raises(PermissionDenied):
             world["service"].delete(world["get"](role), booking)
     world["service"].delete(world["get"]("admin"), booking)

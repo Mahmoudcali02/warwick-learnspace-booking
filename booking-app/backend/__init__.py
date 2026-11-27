@@ -20,6 +20,9 @@ def create_app(settings: Settings | None = None, clock=None) -> Flask:
     from .login import make_login
     app.config["LOGIN"] = make_login(settings.login_mode)     # demo now, Warwick single sign on later
 
+    from .analytics import ReportCache
+    app.extensions["report_cache"] = ReportCache()            # shared by the dashboard and its charts
+
     from . import web
     web.init_app(app)
 

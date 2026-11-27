@@ -42,7 +42,7 @@ def test_only_confirmed_blocks_a_slot(db):
 
 def test_init_schema_can_run_twice(db):
     db.init_schema()
-    assert db.one("SELECT COUNT(*) FROM roles")[0] == 4
+    assert [r[0] for r in db.query("SELECT name FROM roles ORDER BY role_id")] == ["student", "staff", "admin"]
 
 
 def test_foreign_keys_are_enforced(db):

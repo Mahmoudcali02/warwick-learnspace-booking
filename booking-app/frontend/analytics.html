@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+{% block title %}Analytics · LearnSpace{% endblock %}
+{% block content %}
+<div class="spread">
+  <div>
+    <h1>Resource usage analytics</h1>
+    <p class="lead">{{ periods[period] }}: {{ label }} · All departments <span class="tag">Synthetic sample data</span></p>
+  </div>
+  <div style="display:flex;flex-wrap:wrap;gap:8px">
+    <form method="get" style="display:flex;gap:8px">
+      <label class="sr-only" for="period">Period</label>
+      <select id="period" name="period">{% for k, v in periods.items() %}<option value="{{ k }}" {% if k == period %}selected{% endif %}>{{ v }}</option>{% endfor %}</select>
+      <button class="btn ghost" type="submit">Apply</button>
+    </form>
+    <a class="btn ghost" href="{{ url_for('main.export', fmt='csv', period=period) }}">Export CSV</a>
+    <a class="btn" href="{{ url_for('main.export', fmt='xlsx', period=period) }}">Export Excel</a>
+  </div>
+</div>
+
+<section class="kpis" aria-label="Key figures">
+  <div class="card kpi"><p class="l">Total bookings</p><p class="v">{{ '{:,}'.format(k.total) }}</p><p class="n">{% if k.upcoming %}{{ k.upcoming }} still upcoming{% else %}All completed, cancelled or no show{% endif %}</p></div>
+  <div class="card kpi"><p class="l">Average utilisation</p><p class="v">{{ '%.0f'|format(avg_util * 100) }}%</p><p class="n">Of open hours 08:00 to 18:00 booked, across all resources</p></div>
+  <div class="card kpi"><p class="l">Cancellation rate</p><p class="v">{{ '%.1f'|format(k.cancellation_rate * 100) }}%</p><p class="n">{{ k.cancelled }} cancelled bookings</p></div>
+  <div class="card kpi"><p class="l">No show rate</p><p class="v">{{ '%.1f'|format(k.no_show_rate * 100) }}%</p>
+    <p class="n {{ 'warn' if k.no_show_rate > 0.05 else 'good' }}">{{ 'Above' if k.no_show_rate > 0.05 else 'Within' }} the 5% target</p></div>
+</section>
+
+<div class="charts">
+  <section class="card"><img src="{{ url_for('main.chart', name='most_booked', period=period) }}" alt="Horizontal bar chart of the six most booked resources in this period."></section>
+  <section class="card">
+    <img src="{{ url_for('main.chart', name='heatmap', period=period) }}" alt="Heatmap of the share of resources booked by weekday and hour.">
+    <p class="foot" style="margin-top:8px">Busiest: {% for d, h, s in busiest %}{{ d }} {{ h }} ({{ '%.0f'|format(s * 100) }}%){{ ', ' if not loop.last }}{% endfor %}</p>
+  </section>
+  <section class="card"><img src="{{ url_for('main.chart', name='weekly', period=period) }}" alt="Line chart of bookings per week of term, with deadline weeks shaded."></section>
+  <section class="card">
+    <img src="{{ url_for('main.chart', name='fairness', period=period) }}" alt="Paired bars comparing each course's share of bookings with its share of students.">
+    <ul class="list" style="font-size:13px;margin-top:10px">
+      {% for f in fairness %}<li><span>{{ f.course }}</span><span class="{{ 'good' if f.flag == 'Balanced' else 'warn' }}">{{ f.flag }} ({{ '%+.1f'|format(f.gap_points) }} points)</span></li>{% endfor %}
+    </ul>
+  </section>
+</div>
+
+<div class="charts">
+  <section class="card"><img src="{{ url_for('main.chart', name='utilisation', period=period) }}" alt="Bar chart of utilisation for every resource, with underused resources in orange."></section>
+  <section class="card" style="display:flex;flex-direction:column;gap:14px">
+    <div>
+      <h2>Underused resources (below {{ '%.0f'|format(rules.underused_threshold * 100) }}%)</h2>
+      <ul class="list" style="font-size:14px">
+        {% for u in under %}<li><span>{{ u.resource }}</span><span class="warn">{{ '%.0f'|format(u.utilisation * 100) }}% used</span></li>{% else %}<li>None in this period.</li>{% endfor %}
+      </ul>
+    </div>
+    {% if high %}
+    <div>
+      <h2>Overbooked resources (above 85%)</h2>
+      <ul class="list" style="font-size:14px">{% for u in high %}<li><span>{{ u.resource }}</span><span class="warn">{{ '%.0f'|format(u.utilisation * 100) }}% used</span></li>{% endfor %}</ul>
+    </div>
+    {% endif %}
+    <div>
+      <h2>Demand by department</h2>
+      <ul class="list" style="font-size:14px">{% for d in departments %}<li><span>{{ d.department }}</span><span>{{ d.bookings }} bookings, {{ '%.0f'|format(d.hours) }} hours</span></li>{% endfor %}</ul>
+    </div>
+    <div>
+      <h2>No show rate by resource type</h2>
+      <ul class="list" style="font-size:14px">{% for n in no_shows %}<li><span>{{ n.resource_type }}</span><span class="{{ 'warn' if n.no_show_rate > 0.05 }}">{{ '%.1f'|format(n.no_show_rate * 100) }}% of {{ n.finished }}</span></li>{% else %}<li>No finished bookings yet.</li>{% endfor %}</ul>
+      <p class="foot" style="margin-top:8px">{{ flagged }} {{ 'person' if flagged == 1 else 'people' }} with more than {{ rules.no_show_flag_limit }} no shows {{ 'is' if flagged == 1 else 'are' }} flagged. <a href="{{ url_for('main.bookings') }}">See who on Manage bookings</a>.</p>
+    </div>
+    <div class="alert info" style="font-size:14px">
+      <strong>Privacy of reports.</strong> Reports show totals by resource, course and time only. No names or IDs appear in charts or exports, and courses with fewer than {{ rules.min_group_size }} students booking are merged into "Other".
+    </div>
+  </section>
+</div>
+{% endblock %}
