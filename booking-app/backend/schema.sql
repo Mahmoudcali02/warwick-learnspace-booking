@@ -42,7 +42,16 @@ CREATE TABLE IF NOT EXISTS resources (
     capacity      INTEGER NOT NULL CHECK (capacity > 0),
     units         INTEGER NOT NULL DEFAULT 1 CHECK (units > 0),
     accessible    INTEGER NOT NULL DEFAULT 1 CHECK (accessible IN (0, 1)),
-    is_active     INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1))
+    is_active     INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1)),
+    audience      TEXT NOT NULL DEFAULT 'all' CHECK (audience IN ('all', 'students', 'staff'))
+);
+
+-- A resource with rows here can only be booked by students whose course is in one of these
+-- departments. A resource with no rows is open to every department.
+CREATE TABLE IF NOT EXISTS resource_access (
+    resource_id   INTEGER NOT NULL REFERENCES resources(resource_id) ON DELETE CASCADE,
+    department_id INTEGER NOT NULL REFERENCES departments(department_id),
+    PRIMARY KEY (resource_id, department_id)
 );
 
 CREATE TABLE IF NOT EXISTS booking_statuses (

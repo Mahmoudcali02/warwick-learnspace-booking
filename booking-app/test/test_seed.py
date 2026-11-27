@@ -1,8 +1,12 @@
 """The sample data must obey the booking rules, or the demo would show impossible data."""
 from datetime import date
 
+from backend.config import Rules
 from backend.database import Database
+from backend.models import to_dt
+from backend.repositories import ResourceRepository, UserRepository
 from backend.seed import demo_day_for, seed, term_start_for
+from backend.services import access_problem
 
 
 def seeded():
@@ -60,3 +64,20 @@ def test_demo_clash_slot_is_set_up():
 def test_term_dates_are_stored():
     db, info = seeded()
     assert db.get_meta("term_start") == info["term_start"].isoformat()
+
+
+def test_sample_bookings_obey_who_may_book_what():
+    db, _ = seeded()
+    users, resources = UserRepository(db), ResourceRepository(db)
+    pairs = db.query("SELECT DISTINCT user_id, resource_id FROM bookings")
+    assert all(access_problem(users.get(u), resources.get(r)) is None for u, r in pairs)
+
+
+def test_sample_bookings_respect_the_length_limits():
+    db, _ = seeded()
+    rules = Rules()
+    rows = db.query("SELECT t.name, b.start_at, b.end_at FROM bookings b "
+                    "JOIN resources r USING (resource_id) JOIN resource_types t USING (type_id)")
+    for kind, start, end in rows:
+        hours = (to_dt(end) - to_dt(start)).total_seconds() / 3600
+        assert rules.min_hours <= hours <= rules.longest(kind)

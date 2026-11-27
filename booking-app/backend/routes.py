@@ -57,7 +57,8 @@ def search():
         error = "Please choose a valid date and a start time before the end time."
     else:
         capacity = int(form["capacity"]) if form["capacity"].isdigit() else 0
-        results = get_service().find_available(start, end, form["type"] or None, capacity, form["accessible"])
+        results = get_service().find_available(start, end, form["type"] or None, capacity, form["accessible"],
+                                               user=current_user())
     upcoming = BookingRepository(get_db()).search(status="Confirmed", user_id=current_user().user_id,
                                                   start=now())[::-1][:4]
     return render_template("search.html", form=form, results=results, error=error, types=RESOURCE_TYPES,
@@ -88,7 +89,8 @@ def _form_context(resource_id, day, start, end, reason, notes, errors=None,
             hour = parse_dt(day, slot["hour"])
             slot["mine"] = bool(end_dt and hour < end_dt and hour + timedelta(hours=1) > start_dt)
             timeline.append(slot)
-    return dict(resource=resource, resources=ResourceRepository(get_db()).active(), day=day, start=start,
+    resources = service.bookable_by(current_user(), ResourceRepository(get_db()).active())
+    return dict(resource=resource, resources=resources, day=day, start=start,
                 end=end, reason=reason, notes=notes, errors=errors or [], booking=booking, reasons=REASONS, timeline=timeline,
                 status=status, statuses=allowed_statuses(current_user()), history=history or [])
 

@@ -91,6 +91,14 @@ def test_full_clash_demo_flow(client):
     assert f"Booking #{booking_id} cancelled." in page
 
 
+def test_search_hides_resources_the_student_may_not_book(client):
+    login(client, "u2100001")                       # the demo student is on MSc Applied AI, a WMG course
+    page = client.get(f"/search?type=Computer+lab&date={DEMO_DAY}&start=08:00&end=09:00").get_data(as_text=True)
+    assert "Computer Lab IMC 1.10" in page and "Computer Lab CS 0.03" not in page
+    page = client.get(f"/search?type=Lecture+room&date={DEMO_DAY}&start=08:00&end=09:00").get_data(as_text=True)
+    assert "Lecture Theatre L0.01" not in page        # staff only
+
+
 def test_student_cannot_delete_or_edit_others(client):
     login(client, "u2100001")
     assert client.get("/bookings/1/delete").status_code == 403

@@ -5,6 +5,7 @@ import pytest
 
 from backend.database import Database
 
+
 @pytest.fixture
 def db():
     """A fresh in-memory database for every test, so tests never affect each other."""
@@ -17,14 +18,22 @@ def db():
 def test_all_tables_are_created(db):
     names = {row[0] for row in db.query("SELECT name FROM sqlite_master WHERE type = 'table'")}
     expected = {"departments", "courses", "roles", "users", "resource_types",
-                "resources", "booking_statuses", "booking_reasons", "bookings", "audit_log"}
+                "resources", "resource_access", "booking_statuses", "booking_reasons", "bookings",
+                "audit_log"}
     assert expected <= names
+
+
+def test_resource_audience_must_be_known(db):
+    library = db.execute("INSERT INTO departments(name) VALUES ('Library')").lastrowid
+    with pytest.raises(sqlite3.IntegrityError):
+        db.execute("INSERT INTO resources(name, type_id, department_id, location, capacity, audience) "
+                   "VALUES ('Room', 1, ?, 'Here', 4, 'everyone')", (library,))
 
 
 def test_lookup_tables_are_filled(db):
     statuses = [row[0] for row in db.query("SELECT name FROM booking_statuses ORDER BY status_id")]
     assert statuses == ["Confirmed", "Completed", "Cancelled", "No show"]
-    
+
 
 def test_only_confirmed_blocks_a_slot(db):
     blocking = [row[0] for row in db.query("SELECT name FROM booking_statuses WHERE holds_slot = 1")]
@@ -39,7 +48,6 @@ def test_init_schema_can_run_twice(db):
 def test_foreign_keys_are_enforced(db):
     with pytest.raises(sqlite3.IntegrityError):
         db.execute("INSERT INTO courses(name, department_id) VALUES ('Ghost', 999)")
-
 
 
 def test_booking_end_must_be_after_start(db):

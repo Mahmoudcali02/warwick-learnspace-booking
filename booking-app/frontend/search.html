@@ -32,12 +32,12 @@
     {% if error %}
       <div class="alert error" role="alert">{{ error }}</div>
     {% else %}
-      <h2 style="margin:0">{{ results|length }} free on {{ start.strftime('%a %d %b') }}, {{ form.start }} to {{ form.end }}</h2>
+      <div class="spread"><h2 style="margin:0">{{ results|length }} free on {{ start.strftime('%a %d %b') }}, {{ form.start }} to {{ form.end }}</h2></div>
       {% for res, strip in results %}
       <article class="card result">
         <div style="min-width:220px">
           <h3>{{ res.name }}</h3>
-          <p>{{ res.location }} · Capacity {{ res.capacity }}{% if res.units > 1 %} · {{ res.units }} units{% endif %}{% if res.accessible %} · Step free{% endif %}</p>
+          <p>{{ res.location }} · Capacity {{ res.capacity }}{% if res.units > 1 %} · {{ res.units }} units{% endif %}{% if res.features %} · {{ res.features }}{% endif %}{% if res.accessible %} · Step free{% endif %}{% if res.audience != 'all' %} · {{ res.audience|capitalize }} only{% endif %}{% if res.departments %} · {{ res.departments|join(', ') }} students{% endif %}</p>
         </div>
         <div style="display:flex;align-items:center;gap:10px">
           <div class="strip" role="img" aria-label="Free hours: {% for s in strip if s.free %}{{ s.hour }} {% endfor %}">

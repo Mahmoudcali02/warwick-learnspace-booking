@@ -83,6 +83,20 @@ def can_see_full_ids(user: User) -> bool:
     return user.role == ADMIN
 
 
+def access_problem(user: User, resource: Resource) -> str | None:
+    """Why this person may not book this resource, or None when they may.
+    The administrator may book anything."""
+    if user.role == ADMIN:
+        return None
+    if resource.audience == "staff" and user.role != "staff":
+        return "This resource is for staff only."
+    if resource.audience == "students" and user.role != "student":
+        return "This resource is for students only."
+    if user.role == "student" and resource.departments and user.department not in resource.departments:
+        return f"This resource is only for students in {', '.join(resource.departments)}."
+    return None
+
+
 def can_change(user: User, booking: Booking) -> bool:
     """The administrator changes any booking. Everyone else changes only their own."""
     return user.role == ADMIN or booking.user_id == user.user_id
@@ -133,6 +147,9 @@ class BookingService:
         resource = self.resources.get(booking.resource_id)
         if resource is None or not resource.is_active:
             raise BookingError(["This resource is not available for booking."])
+        problem = access_problem(owner, resource)
+        if problem:
+            raise BookingError([problem])
         errors = check_times(booking.start_at, booking.end_at, self.rules, resource.type_name,
                              self.in_term(booking.start_at))
         if errors:
@@ -214,9 +231,14 @@ class BookingService:
     def is_free(self, resource: Resource, held: list, start: datetime, end: datetime) -> bool:
         return not is_clash([b for b in held if b.overlaps(start, end)], resource.units)
 
-    def find_available(self, start, end, type_name=None, min_capacity=0, accessible_only=False) -> list:
-        """Resources free for the whole period, each with an hourly availability strip."""
-        candidates = self.resources.active(type_name, min_capacity, accessible_only)
+    def bookable_by(self, user: User | None, resources: list) -> list:
+        """Keep only the resources this person is allowed to book."""
+        return [r for r in resources if user is None or access_problem(user, r) is None]
+
+    def find_available(self, start, end, type_name=None, min_capacity=0, accessible_only=False,
+                       user=None) -> list:
+        """Resources free for the whole period that this person may book, each with an hourly strip."""
+        candidates = self.bookable_by(user, self.resources.active(type_name, min_capacity, accessible_only))
         taken = self.held_by_resource(candidates, start)
         return [(r, self.hourly_strip(r, taken[r.resource_id], start))
                 for r in candidates if self.is_free(r, taken[r.resource_id], start, end)]

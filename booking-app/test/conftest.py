@@ -33,19 +33,33 @@ def world(db):
     refs, users, resources = ReferenceRepository(db), UserRepository(db), ResourceRepository(db)
     library = refs.add_department("Library")
     wmg = refs.add_department("WMG")
+    business = refs.add_department("Business School")
     ai = refs.add_course("MSc Applied AI", wmg, 100)
     cs = refs.add_course("BSc Computer Science", wmg, 100)
+    bsc_business = refs.add_course("BSc Business", business, 100)
     ids = {
         "student": users.add("u2100001", "Student One", "s1@example.ac.uk", "student",
                              password_hash=HASH, course_id=ai),
         "student2": users.add("u2100002", "Student Two", "s2@example.ac.uk", "student",
                               password_hash=HASH, course_id=cs),
+        "student3": users.add("u2100003", "Student Three", "s3@example.ac.uk", "student",
+                              password_hash=HASH, course_id=bsc_business),
         "staff": users.add("staff01", "Staff One", "st@example.ac.uk", "staff", password_hash=HASH),
+        "manager": users.add("manager01", "Manager One", "m@example.ac.uk", "manager", password_hash=HASH),
+        "admin": users.add("admin01", "Admin One", "a@example.ac.uk", "admin", password_hash=HASH),
         "room": resources.add("Study Room 2.04", "Study room", library, "Library", 6),
         "room2": resources.add("Study Room 2.06", "Study room", library, "Library", 4),
         "laptops": resources.add("Laptop loan", "Equipment", library, "Help desk", 1, units=2),
+        "lecture": resources.add("Lecture Theatre L1", "Lecture room", library, "Main building", 120,
+                                 audience="staff"),
+        "pod": resources.add("Quiet Pod Q1", "Study room", library, "Library", 1, audience="students"),
+        "lab": resources.add("WMG Lab", "Computer lab", wmg, "IMC", 30),
     }
-    return {"db": db, "ids": ids, "users": users}
+    resources.restrict(ids["lab"], [wmg])          # only students on WMG courses may book the lab
+    service = BookingService(BookingRepository(db), resources, users, AuditRepository(db),
+                             clock=lambda: NOW)        # fixed clock, so tests never depend on today
+    return {"db": db, "ids": ids, "users": users, "service": service,
+            "get": lambda key: users.get(ids[key])}
 
 
 def make(world, who="student", what="room", start="10:00", end="12:00", day=DAY,
@@ -53,28 +67,3 @@ def make(world, who="student", what="room", start="10:00", end="12:00", day=DAY,
     """Build a Booking object quickly for a test."""
     return Booking(None, world["ids"][who], world["ids"][what], status, reason,
                    at(start, day), at(end, day))
-
-
-@pytest.fixture
-def world(db):
-    refs, users, resources = ReferenceRepository(db), UserRepository(db), ResourceRepository(db)
-    library = refs.add_department("Library")
-    wmg = refs.add_department("WMG")
-    ai = refs.add_course("MSc Applied AI", wmg, 100)
-    cs = refs.add_course("BSc Computer Science", wmg, 100)
-    ids = {
-        "student": users.add("u2100001", "Student One", "s1@example.ac.uk", "student",
-                             password_hash=HASH, course_id=ai),
-        "student2": users.add("u2100002", "Student Two", "s2@example.ac.uk", "student",
-                              password_hash=HASH, course_id=cs),
-        "staff": users.add("staff01", "Staff One", "st@example.ac.uk", "staff", password_hash=HASH),
-        "manager": users.add("manager01", "Manager One", "m@example.ac.uk", "manager", password_hash=HASH),
-        "admin": users.add("admin01", "Admin One", "a@example.ac.uk", "admin", password_hash=HASH),
-        "room": resources.add("Study Room 2.04", "Study room", library, "Library", 6),
-        "room2": resources.add("Study Room 2.06", "Study room", library, "Library", 4),
-        "laptops": resources.add("Laptop loan", "Equipment", library, "Help desk", 1, units=2),
-    }
-    service = BookingService(BookingRepository(db), resources, users, AuditRepository(db),
-                             clock=lambda: NOW)        # fixed clock, so tests never depend on today
-    return {"db": db, "ids": ids, "users": users, "service": service,
-            "get": lambda key: users.get(ids[key])}

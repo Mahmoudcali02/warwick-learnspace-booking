@@ -47,5 +47,6 @@ STATUS_NO_SHOW = "No show"
 STATUSES = [STATUS_CONFIRMED, STATUS_COMPLETED, STATUS_CANCELLED, STATUS_NO_SHOW]
 
 ROLES = ["student", "staff", "manager", "admin"]
+AUDIENCES = ["all", "students", "staff"]       # who a resource is meant for
 RESOURCE_TYPES = ["Study room", "Computer lab", "Lecture room", "Equipment", "Support session", "Group space"]
 REASONS = ["Group project work", "Individual study", "Revision session", "Teaching or tutorial", "Other"]

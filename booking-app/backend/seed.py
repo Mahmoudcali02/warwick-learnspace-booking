@@ -43,7 +43,16 @@ RESOURCES = [
     ("VR headset kit", "Equipment", "WMG", "WMG Makerspace", 1, 2, True, 0.12),
     ("Python support session", "Support session", "Academic Support", "Library 1.01", 1, 1, True, 0.55),
     ("Statistics drop in session", "Support session", "Academic Support", "Library 1.01", 1, 1, True, 0.15),
+    ("Lecture Theatre L0.01", "Lecture room", "Engineering", "Engineering Building, Ground", 120, 1, True, 0.35),
+    ("Lecture Room MS.02", "Lecture room", "WMG", "International Digital Laboratory", 60, 1, True, 0.25),
 ]
+
+# who each resource is for (stakeholder interview). Anything not listed is open to everyone.
+AUDIENCE = {"Lecture Theatre L0.01": "staff", "Lecture Room MS.02": "staff", "Quiet Pod Q.03": "students"}
+# resources only students from these departments may book, so a business student cannot book a chemistry lab
+DEPARTMENT_ONLY = {"Computer Lab IMC 1.10": ["WMG"], "Computer Lab CS 0.03": ["Computer Science"],
+                   "VR headset kit": ["WMG"]}
+STAFF_MEMBERS = 12
 
 HOUR_WEIGHTS = {8: 0.3, 9: 0.6, 10: 1.0, 11: 1.4, 12: 1.3, 13: 1.4, 14: 1.3, 15: 1.0, 16: 0.6, 17: 0.3}
 DAY_WEIGHTS = [0.8, 1.15, 1.25, 1.1, 0.5]          # Monday to Friday
@@ -85,17 +94,31 @@ def seed(db: Database, today: date | None = None, students: int = 160, rng_seed:
                            password_hash=shared_hash),
     }
     course_names = [c[0] for c in COURSES]
-    student_ids = []
+    course_dept = {name: dept for name, dept, _ in COURSES}
+    student_ids, student_dept = [], {}
     for i in range(students):
         course = rng.choices(course_names, COURSE_WEIGHTS)[0]
         uid = f"u{rng.randint(19, 23)}{rng.randint(0, 99999):05d}{i % 10}"
         student_ids.append(users.add(uid, f"Sample Student {i + 1}", f"student{i + 1}@example.ac.uk",
                                      "student", course_id=course_ids[course], password_hash=shared_hash))
+        student_dept[student_ids[-1]] = course_dept[course]
+    staff_ids = [users.add(f"staff{i + 2:02d}", f"Sample Staff {i + 1}", f"staff{i + 2}@example.ac.uk",
+                           "staff", password_hash=shared_hash) for i in range(STAFF_MEMBERS)]
 
     res_rows = []
     for name, rtype, dept, loc, cap, units, accessible, popularity in RESOURCES:
-        rid = resources.add(name, rtype, dept_ids[dept], loc, cap, units, accessible)
-        res_rows.append((rid, units, popularity, name))
+        rid = resources.add(name, rtype, dept_ids[dept], loc, cap, units, accessible,
+                            AUDIENCE.get(name, "all"))
+        if name in DEPARTMENT_ONLY:
+            resources.restrict(rid, [dept_ids[d] for d in DEPARTMENT_ONLY[name]])
+        # the people who may book this resource, so the sample data obeys the access rules
+        if AUDIENCE.get(name) == "staff":
+            pool = staff_ids
+        elif name in DEPARTMENT_ONLY:
+            pool = [s for s in student_ids if student_dept[s] in DEPARTMENT_ONLY[name]]
+        else:
+            pool = student_ids
+        res_rows.append((rid, units, popularity, name, pool, rules.longest(rtype)))
 
     status_ids = {s: db.lookup_id("booking_statuses", s) for s in
                   (STATUS_CONFIRMED, STATUS_CANCELLED, STATUS_COMPLETED, STATUS_NO_SHOW)}
@@ -151,15 +174,15 @@ def seed(db: Database, today: date | None = None, students: int = 160, rng_seed:
             week = (day - term_start).days // 7 + 1
             pressure = 1.6 if week in DEADLINE_WEEKS else (1.25 if week + 1 in DEADLINE_WEEKS else 1.0)
             pressure *= 0.55 if day > today + timedelta(days=21) else 1.0    # fewer bookings far ahead
-            for rid, units, popularity, name in res_rows:
+            for rid, units, popularity, name, pool, longest in res_rows:
                 wanted = int(rng.gauss(7.5 * popularity * DAY_WEIGHTS[day.weekday()] * pressure * units ** 0.5, 1.2))
                 for _ in range(max(wanted, 0)):
                     hour = rng.choices(list(HOUR_WEIGHTS), list(HOUR_WEIGHTS.values()))[0]
                     a = (hour - 8) * 2
-                    b = min(a + rng.choice([2, 2, 2, 3, 4, 4]), 20)
+                    b = min(a + rng.choice([2, 2, 2, 3, 4, 4]), a + int(longest * 2), 20)
                     if day == demo_day and name in protected and b > 4 and a < 12:
                         continue      # keep 10:00 to 14:00 free for the demo alternatives
-                    uid = rng.choice(student_ids)
+                    uid = rng.choice(pool)
                     if not free(rid, units, uid, day, a, b):
                         continue      # respect the clash rules
                     start_dt = datetime.combine(day, time(8)) + timedelta(minutes=30 * a)

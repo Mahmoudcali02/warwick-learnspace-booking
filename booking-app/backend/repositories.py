@@ -66,8 +66,9 @@ class UserRepository:
     def _select(self, where: str, params) -> User | None:
         row = self.db.one(
             "SELECT u.user_id, u.university_id, u.full_name, u.email, ro.name AS role, "
-            "c.name AS course FROM users u JOIN roles ro ON ro.role_id = u.role_id "
-            f"LEFT JOIN courses c ON c.course_id = u.course_id WHERE {where} AND u.is_active = 1",
+            "c.name AS course, d.name AS department FROM users u JOIN roles ro ON ro.role_id = u.role_id "
+            "LEFT JOIN courses c ON c.course_id = u.course_id "
+            f"LEFT JOIN departments d ON d.department_id = c.department_id WHERE {where} AND u.is_active = 1",
             params)
         return User(**dict(row)) if row else None
 
@@ -88,23 +89,34 @@ class ResourceRepository:
         self.db = db
 
     def add(self, name, type_name, department_id, location, capacity,
-            units=1, accessible=True) -> int:
+            units=1, accessible=True, audience="all") -> int:
         with self.db.transaction():
             return self.db.execute(
-                "INSERT INTO resources(name, type_id, department_id, location, capacity, units, accessible) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                "INSERT INTO resources(name, type_id, department_id, location, capacity, units, accessible, "
+                "audience) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                 (name, self.db.lookup_id("resource_types", type_name), department_id,
-                 location, capacity, units, int(accessible))).lastrowid
+                 location, capacity, units, int(accessible), audience)).lastrowid
+
+    def restrict(self, resource_id: int, department_ids: list) -> None:
+        """Only students on courses in these departments may book this resource."""
+        with self.db.transaction():
+            self.db.conn.executemany("INSERT OR IGNORE INTO resource_access(resource_id, department_id) "
+                                     "VALUES (?, ?)", [(resource_id, d) for d in department_ids])
 
     def _rows(self, where: str = "1 = 1", params=()) -> list:
         rows = self.db.query(
             "SELECT r.resource_id, r.name, t.name AS type_name, d.name AS department, r.location, "
-            "r.capacity, r.units, r.accessible, r.is_active FROM resources r "
-            "JOIN resource_types t ON t.type_id = r.type_id "
+            "r.capacity, r.units, r.accessible, r.is_active, r.audience, "
+            "(SELECT GROUP_CONCAT(ad.name, '|') FROM resource_access ra "
+            " JOIN departments ad ON ad.department_id = ra.department_id "
+            " WHERE ra.resource_id = r.resource_id) AS departments "
+            "FROM resources r JOIN resource_types t ON t.type_id = r.type_id "
             "JOIN departments d ON d.department_id = r.department_id "
             f"WHERE {where} ORDER BY r.name", params)
         return [Resource(**{**dict(r), "accessible": bool(r["accessible"]),
-                            "is_active": bool(r["is_active"])}) for r in rows]
+                            "is_active": bool(r["is_active"]),
+                            "departments": tuple(sorted(r["departments"].split("|"))) if r["departments"] else ()})
+                for r in rows]
 
     def get(self, resource_id: int) -> Resource | None:
         found = self._rows("r.resource_id = ?", (resource_id,))

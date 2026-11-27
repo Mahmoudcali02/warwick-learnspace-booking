@@ -101,11 +101,47 @@ def test_shorter_hours_outside_term(world):
     assert "Bookings for this resource must be between 08:00 and 18:00." in err.value.messages
 
 
+# who may book which resource
+def test_staff_only_resource_refuses_students(world):
+    with pytest.raises(BookingError) as err:
+        create(world, what="lecture")
+    assert err.value.messages == ["This resource is for staff only."]
+    assert create(world, actor="staff", who="staff", what="lecture")
+
+
+def test_student_only_resource_refuses_staff(world):
+    with pytest.raises(BookingError) as err:
+        create(world, actor="staff", who="staff", what="pod")
+    assert err.value.messages == ["This resource is for students only."]
+    assert create(world, what="pod")
+
+
+def test_department_restriction(world):
+    assert create(world, what="lab", start="10:00", end="11:00")          # MSc Applied AI is in WMG
+    with pytest.raises(BookingError) as err:
+        create(world, actor="student3", who="student3", what="lab", start="12:00", end="13:00")
+    assert err.value.messages == ["This resource is only for students in WMG."]
+
+
+def test_admin_can_book_any_resource(world):
+    for what, start, end in (("lecture", "08:00", "09:00"), ("pod", "10:00", "11:00"), ("lab", "12:00", "13:00")):
+        assert create(world, actor="admin", who="admin", what=what, start=start, end=end)
+
+
 # search
+def test_search_only_lists_resources_the_person_may_book(world):
+    def names(who):
+        return {r.name for r, _ in world["service"].find_available(at("10:00"), at("11:00"),
+                                                                   user=world["get"](who))}
+    assert "Lecture Theatre L1" not in names("student") and "Lecture Theatre L1" in names("staff")
+    assert "Quiet Pod Q1" in names("student") and "Quiet Pod Q1" not in names("staff")
+    assert "WMG Lab" in names("student") and "WMG Lab" not in names("student3")
+
+
 def test_find_available_hides_booked_rooms(world):
     create(world)
     free = [r.name for r, _ in world["service"].find_available(at("10:00"), at("12:00"), "Study room")]
-    assert free == ["Study Room 2.06"]
+    assert free == ["Quiet Pod Q1", "Study Room 2.06"]
 
 
 # permissions
