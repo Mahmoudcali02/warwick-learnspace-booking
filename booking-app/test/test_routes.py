@@ -76,6 +76,28 @@ def test_student_search_shows_free_rooms(client):
     assert "Library Study Room 2.04" not in page        # booked 10:00 to 11:00 in the seed
 
 
+def test_student_home_is_a_dashboard_of_their_own_bookings(client):
+    login(client, "u2100001")
+    page = client.get("/").get_data(as_text=True)
+    assert "Hi, Demo" in page and "theme.css" in page
+    assert "Hours booked in November" in page and 'aria-label="November: bookings on the' in page
+    assert "Attendance 67 percent" in page             # 2 attended, 1 no show in the seed
+    assert "Group Space G.12" in page                   # the next booking
+    assert "Lecture room" not in page                   # students cannot book lecture rooms, so no tile
+
+
+def test_every_role_gets_the_same_theme(client):
+    login(client, "staff01")
+    page = client.get("/").get_data(as_text=True)          # staff get the home dashboard too
+    assert "Hi, Demo" in page and "theme.css" in page and "Lecture room" in page
+    client.post("/logout", data={"csrf_token": token(client, "/")})
+    login(client, "admin01")
+    assert client.get("/").headers["Location"] == "/bookings"     # the administrator starts on Manage bookings
+    assert "theme.css" in client.get("/analytics").get_data(as_text=True)
+    client.post("/logout", data={"csrf_token": token(client, "/bookings")})
+    assert "theme.css" in client.get("/login").get_data(as_text=True)
+
+
 def test_full_clash_demo_flow(client):
     """The live demo: clash, pick a free time, see it confirmed, then cancel it."""
     login(client, "u2100001")
