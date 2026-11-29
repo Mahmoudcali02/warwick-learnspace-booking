@@ -7,10 +7,11 @@ matplotlib.use("Agg")   # no screen on the server
 import matplotlib.pyplot as plt  # noqa: E402
 import pandas as pd  # noqa: E402
 
-BLUE, GREY, ORANGE, INK = "#1F5F8B", "#8FA9C2", "#C9762E", "#1B2430"
+# matches the site theme: violet for the main series, soft pink for comparisons, orange for warnings
+BLUE, GREY, ORANGE, INK = "#7B4FD6", "#EBB0DA", "#E0700F", "#16181D"
 
 plt.rcParams.update({"font.size": 10, "axes.spines.top": False, "axes.spines.right": False,
-                     "axes.edgecolor": "#9AA5B1", "axes.labelcolor": INK, "xtick.color": INK,
+                     "axes.edgecolor": "#D5D9E4", "font.family": "sans-serif", "axes.labelcolor": INK, "xtick.color": INK,
                      "ytick.color": INK, "axes.titleweight": "bold"})
 
 
@@ -42,7 +43,7 @@ def most_booked_chart(table: pd.DataFrame) -> bytes:
 
 def heatmap_chart(grid: pd.DataFrame) -> bytes:
     fig, ax = plt.subplots(figsize=(6.4, 3.0))
-    image = ax.imshow(grid.values * 100, cmap="Blues", vmin=0, vmax=100, aspect="auto")
+    image = ax.imshow(grid.values * 100, cmap="RdPu", vmin=0, vmax=100, aspect="auto")
     ax.set_xticks(range(len(grid.columns)), [f"{h:02d}" for h in grid.columns])
     ax.set_yticks(range(len(grid.index)), grid.index)
     for (i, j), value in pd.DataFrame(grid.values).stack().items():
@@ -59,7 +60,7 @@ def weekly_trend_chart(table: pd.DataFrame, deadline_weeks: tuple = (6, 10)) -> 
         return _empty()
     fig, ax = plt.subplots(figsize=(6.4, 3.0))
     for week in [w for w in deadline_weeks if table["week"].min() <= w <= table["week"].max()]:
-        ax.axvspan(week - 0.5, week + 0.5, color="#FDF1E7", zorder=0)
+        ax.axvspan(week - 0.5, week + 0.5, color="#FBE1F5", zorder=0)
     ax.plot(table["week"], table["bookings"], color=BLUE, marker="o", linewidth=2)
     peak = table.loc[table["bookings"].idxmax()]
     ax.annotate(f"Peak {int(peak['bookings'])}", (peak["week"], peak["bookings"]),

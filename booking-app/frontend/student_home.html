@@ -1,0 +1,205 @@
+{% extends "base.html" %}
+{% block title %}Home · LearnSpace{% endblock %}
+{% set icons = {
+  'Study room': '<path d="M2 4h7a3 3 0 0 1 3 3v13a2 2 0 0 0-2-2H2z"/><path d="M22 4h-7a3 3 0 0 0-3 3v13a2 2 0 0 1 2-2h8z"/>',
+  'Computer lab': '<rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/>',
+  'Lecture room': '<path d="M2 3h20M4 3v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V3M12 16v5M8 21h8"/>',
+  'Equipment': '<rect x="4" y="5" width="16" height="11" rx="1.5"/><path d="M2 20h20"/>',
+  'Support session': '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
+  'Group space': '<circle cx="9" cy="7" r="4"/><path d="M2 21v-2a4 4 0 0 1 4-4h6a4 4 0 0 1 4 4v2"/><path d="M16 3.13a4 4 0 0 1 0 7.75M22 21v-2a4 4 0 0 0-3-3.87"/>'
+} %}
+{% set arrow = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M7 17 17 7M8 7h9v9"/></svg>' %}
+{% block content %}
+<div class="spread hello">
+  <div>
+    <h1>Hi, {{ user.full_name.split()[0] }}</h1>
+    <p class="lead">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 22s7-6.2 7-12a7 7 0 1 0-14 0c0 5.8 7 12 7 12z"/><circle cx="12" cy="10" r="2.5"/></svg>
+      {{ user.course or ('Staff' if user.role == 'staff' else 'Student') }}{% if user.department %} · {{ user.department }}{% endif %}
+      <span class="star">★</span> {{ today.strftime('%A %d %B') }}
+    </p>
+  </div>
+  <div class="hello-actions">
+    <a class="btn plain" href="{{ url_for('main.bookings') }}">My bookings
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M7 12h10M10 18h4"/></svg></a>
+    <a class="btn" href="{{ url_for('main.search') }}">Book a space
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="3" y="4" width="18" height="17" rx="3"/><path d="M3 9h18M12 13v5M9.5 15.5h5"/></svg></a>
+  </div>
+</div>
+
+{% if no_shows %}
+<div class="alert {{ 'error' if no_shows > flag_limit else 'info' }}">
+  You have missed {{ no_shows }} booking{{ 's' if no_shows > 1 }} without tapping your card. After {{ flag_limit }}, your account is flagged for review.
+</div>
+{% endif %}
+
+<div class="dash">
+  <!-- Hours booked, with a dot calendar of the days you have something booked -->
+  <section class="card pink hero viz" aria-labelledby="hours-h">
+    <div class="spread" style="align-items:flex-start">
+      <div>
+        <h2 id="hours-h" class="eyebrow">Hours booked in {{ months[1].full }}</h2>
+        <p class="big"><b data-count="{{ hours_now }}" data-decimals="{{ 0 if hours_now == hours_now|int else 1 }}">{{ '%g'|format(hours_now) }}</b><span>h</span></p>
+        <p class="sub">
+          {% if change is not none %}<strong>{{ '+' if change >= 0 }}{{ change }}%</strong> compared with {{ months[0].full }} ({{ '%g'|format(hours_before) }}h)
+          {% elif hours_now %}Nothing booked in {{ months[0].full }}, so this is a fresh start
+          {% else %}No bookings yet this month{% endif %}
+        </p>
+      </div>
+      <div class="icon-row">
+        <a class="round" href="{{ url_for('main.search') }}" title="Book a space"><span aria-hidden="true">+</span><span class="sr-only">Book a space</span></a>
+        <a class="round" href="{{ url_for('main.bookings') }}" title="All my bookings">{{ arrow|safe }}<span class="sr-only">All my bookings</span></a>
+      </div>
+    </div>
+    <div class="months">
+      {% for m in months %}{% set mi = loop.index0 %}
+      <figure class="month" aria-label="{{ m.full }}: {% if m.days %}bookings on the {{ m.days|join(', ') }}{% else %}no bookings{% endif %}">
+        <figcaption>{{ m.name }}</figcaption>
+        <div class="dots" aria-hidden="true">
+          {% for week in m.weeks %}{% set wi = loop.index0 %}{% for c in week %}
+            {% if c %}<i class="{{ 'on' if c.booked }}{{ ' now' if c.today }}" style="--i:{{ mi * 4 + wi + loop.index0 }}" title="{{ c.day.strftime('%a %d %b') }}{{ ': booked' if c.booked }}"></i>
+            {% else %}<i class="off"></i>{% endif %}
+          {% endfor %}{% endfor %}
+        </div>
+        <div class="wd" aria-hidden="true">{% for d in 'MTWTFSS' %}<span>{{ d }}</span>{% endfor %}</div>
+      </figure>
+      {% endfor %}
+    </div>
+    <div class="hero-foot">
+      <p class="key"><span><i class="k-on"></i>Booked</span><span><i class="k-day"></i>Open day</span><span><i class="k-now"></i>Today</span></p>
+      <p class="days"><b>{{ days_this_month }}</b> day{{ 's' if days_this_month != 1 }} booked in {{ months[1].full }}</p>
+    </div>
+  </section>
+
+  <div class="stack">
+    <!-- Quick book tiles, one per resource type you may book -->
+    <nav class="tiles viz" aria-label="Book by type">
+      {% for t in types %}
+      <a class="card tile t{{ loop.index0 % 6 }}" style="--i:{{ loop.index0 }}" href="{{ url_for('main.search', type=t) }}">
+        <span class="ic"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">{{ icons.get(t, icons['Study room'])|safe }}</svg></span>
+        <span>{{ t }}</span>
+      </a>
+      {% endfor %}
+      {% if types|length % 3 %}
+      <a class="card tile all" style="--i:{{ types|length }}" href="{{ url_for('main.search', type='') }}">
+        <span class="ic"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></svg></span>
+        <span>All spaces</span>
+      </a>
+      {% endif %}
+    </nav>
+
+    <!-- The very next booking -->
+    <section class="card next viz" aria-labelledby="next-h">
+      <div class="spread" style="align-items:center">
+        <h2 id="next-h" class="title"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg> Next up</h2>
+        {% if next_booking %}<a class="round" href="{{ url_for('main.edit_booking', booking_id=next_booking.booking_id) }}" title="Open booking">{{ arrow|safe }}<span class="sr-only">Open booking #{{ next_booking.booking_id }}</span></a>{% endif %}
+      </div>
+      {% if next_booking %}
+      <p class="next-name">{{ next_booking.resource_name }}</p>
+      <p class="muted">{{ next_booking.start_at.strftime('%A %d %b') }} · {{ next_booking.start_at.strftime('%H:%M') }} to {{ next_booking.end_at.strftime('%H:%M') }}{% if next_resource %} · {{ next_resource.location }}{% endif %}</p>
+      {% if next_booking.booking_id in can_tap %}
+      <form method="post" action="{{ url_for('main.check_in', booking_id=next_booking.booking_id) }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button class="btn small" type="submit">Tap card to check in</button>
+      </form>
+      {% else %}
+      <p class="pill-note">Check in opens {{ check_in_opens.strftime('%a %d %b at %H:%M') }}</p>
+      {% endif %}
+      {% else %}
+      <p class="muted">Nothing booked yet. <a href="{{ url_for('main.search') }}">Find a space</a></p>
+      {% endif %}
+    </section>
+  </div>
+
+  <!-- Upcoming bookings -->
+  <section class="card viz" aria-labelledby="up-h">
+    <div class="spread" style="align-items:center">
+      <h2 id="up-h" class="title"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="3" y="4" width="18" height="17" rx="3"/><path d="M3 9h18M8 2v4M16 2v4"/></svg> Upcoming</h2>
+      <span class="tag">{{ upcoming_total }} booked</span>
+    </div>
+    <ul class="rows">
+      {% for b in upcoming %}
+      <li style="--i:{{ loop.index0 }}">
+        <span class="sq" aria-hidden="true">{{ b.start_at.strftime('%d') }}<small>{{ b.start_at.strftime('%b') }}</small></span>
+        <span class="grow1"><strong>{{ b.resource_name }}</strong><small>{{ b.start_at.strftime('%a %H:%M') }} to {{ b.end_at.strftime('%H:%M') }} · {{ b.reason }}</small></span>
+        {% if b.booking_id in can_tap %}
+        <form method="post" action="{{ url_for('main.check_in', booking_id=b.booking_id) }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button class="btn small" type="submit">Tap card</button>
+        </form>
+        {% endif %}
+      </li>
+      {% else %}
+      <li class="empty">
+        <span class="empty-ic" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="3" y="4" width="18" height="17" rx="3"/><path d="M3 9h18M8 2v4M16 2v4M12 13v5M9.5 15.5h5"/></svg></span>
+        <span><strong>No upcoming bookings</strong><small>Rooms, labs and equipment can be booked up to {{ rules.max_days_ahead }} days ahead.</small></span>
+        <a class="btn small" href="{{ url_for('main.search') }}">Find a space</a>
+      </li>
+      {% endfor %}
+    </ul>
+    {% if recent %}
+    <h3 class="sublabel">Recent</h3>
+    <ul class="rows faded">
+      {% for b in recent %}
+      <li style="--i:{{ upcoming|length + loop.index0 + 1 }}">
+        <span class="sq" aria-hidden="true">{{ b.start_at.strftime('%d') }}<small>{{ b.start_at.strftime('%b') }}</small></span>
+        <span class="grow1"><strong>{{ b.resource_name }}</strong><small>{{ b.start_at.strftime('%a %H:%M') }} to {{ b.end_at.strftime('%H:%M') }}</small></span>
+        <span class="chip {{ b.status }}">{{ b.status }}</span>
+      </li>
+      {% endfor %}
+    </ul>
+    {% endif %}
+        {% if upcoming_total > upcoming|length %}<a class="more" href="{{ url_for('main.bookings', status='Confirmed') }}">See all {{ upcoming_total }}</a>{% endif %}
+  </section>
+
+  <!-- Attendance ring -->
+  <section class="card ring-card viz" aria-labelledby="att-h">
+    <div class="spread" style="align-items:flex-start">
+      <div>
+        <h2 id="att-h" class="title"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg> Attendance</h2>
+        <p class="muted small">Bookings you turned up to{% if attendance is not none and attendance >= 80 %}, <span class="good">nicely done</span>{% endif %}</p>
+      </div>
+      <a class="round" href="{{ url_for('main.bookings') }}" title="Booking history">{{ arrow|safe }}<span class="sr-only">Booking history</span></a>
+    </div>
+    {% set n = 72 %}
+    {% set filled = ((attendance or 0) * n / 100)|round|int %}
+    <div class="ring">
+      <svg viewBox="0 0 200 200" role="img" aria-label="{{ 'Attendance ' ~ attendance ~ ' percent' if attendance is not none else 'No finished bookings yet' }}">
+        {% for i in range(n) %}
+        <line x1="100" y1="10" x2="100" y2="{{ 34 if i % 3 == 0 else 30 }}" transform="rotate({{ i * 360 / n }} 100 100)"
+              class="rt{{ ' on' if i < filled }}" style="--c:hsl({{ 330 - i * 160 // n }}, 78%, 74%);--i:{{ i }}"
+              stroke-width="3.4" stroke-linecap="round"/>
+        {% endfor %}
+      </svg>
+      <div class="ring-mid"><b>{% if attendance is not none %}<span class="num" data-count="{{ attendance }}">{{ attendance }}</span><span>%</span>{% else %}–{% endif %}</b><small>Attendance</small></div>
+    </div>
+    <div class="trio">
+      <div style="--i:0"><b data-count="{{ counts['Completed'] }}">{{ counts['Completed'] }}</b><small>Attended</small></div>
+      <div style="--i:1"><b data-count="{{ counts['No show'] }}">{{ counts['No show'] }}</b><small>No shows</small></div>
+      <div style="--i:2"><b data-count="{{ counts['Cancelled'] }}">{{ counts['Cancelled'] }}</b><small>Cancelled</small></div>
+    </div>
+  </section>
+
+  <!-- Hours by weekday -->
+  <section class="card week viz" aria-labelledby="wk-h">
+    <div class="spread" style="align-items:flex-start">
+      <div>
+        <h2 id="wk-h" class="title"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5"/></svg> Your week</h2>
+        <p class="muted small">Hours you have booked on each day</p>
+      </div>
+    </div>
+    <div class="bars" role="img" aria-label="Hours booked by weekday: {% for h in weekday_hours %}{{ ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'][loop.index0] }} {{ '%g'|format(h) }}{{ ', ' if not loop.last }}{% endfor %}">
+      {% for h in weekday_hours %}
+      <div class="bar{{ ' top' if h and h == weekday_top }}{{ ' zero' if not h }}" style="--i:{{ loop.index0 }}">
+        {% if h and h == weekday_top %}<em>{{ '%g'|format(h) }}h</em>{% endif %}
+        <i style="height:{{ ([h / weekday_top * 100, 6]|max) if weekday_top else 0 }}%"></i>
+        <span>{{ ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'][loop.index0] }}</span>
+      </div>
+      {% endfor %}
+    </div>
+    {% if not weekday_top %}<p class="muted small center">Your busiest days show here once you have booked.</p>{% endif %}
+  </section>
+</div>
+<p class="foot">You see only your own bookings. Each person can hold up to {{ rules.max_bookings_per_resource }} upcoming bookings per resource, up to {{ rules.max_days_ahead }} days ahead.</p>
+<script src="{{ url_for('static', filename='charts.js') }}" defer></script>
+{% endblock %}

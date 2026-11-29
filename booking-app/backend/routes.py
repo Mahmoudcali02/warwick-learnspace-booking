@@ -1,10 +1,12 @@
 """Page routes. Each view reads the request, calls the service layer and renders a template."""
+import calendar
 from datetime import date, datetime, timedelta
 
 from flask import Blueprint, Response, abort, current_app, flash, redirect, render_template, request, url_for
 
 from . import analytics as an
 from . import charts
+from . import viz
 from .config import REASONS, RESOURCE_TYPES, STATUSES
 from .models import Booking
 from .repositories import AuditRepository, BookingRepository, ReferenceRepository, ResourceRepository
@@ -40,9 +42,67 @@ def show_id(university_id: str) -> str:
 @bp.route("/")
 @login_required
 def home():
-    if current_user().role == ADMIN:
+    user = current_user()
+    if user.role == ADMIN:
         return redirect(url_for("main.bookings"))
-    return redirect(url_for("main.search"))
+    return render_template("student_home.html", **_student_dashboard(user))
+
+
+def _month_grid(first: date, booked: set, today: date) -> dict:
+    """One month as weeks of seven cells, Monday first. Days outside the month are None."""
+    weeks = []
+    for week in calendar.Calendar(0).monthdatescalendar(first.year, first.month):
+        weeks.append([{"day": d, "booked": d in booked, "today": d == today} if d.month == first.month
+                      else None for d in week])
+    weeks += [[None] * 7] * (6 - len(weeks))         # always six rows, so the months line up
+    days = sorted(d.day for d in booked if (d.year, d.month) == (first.year, first.month))
+    return {"name": first.strftime("%b"), "full": first.strftime("%B"), "weeks": weeks, "days": days}
+
+
+def _student_dashboard(user) -> dict:
+    """Everything the home page shows a student or staff member, from their own bookings only."""
+    service, moment = get_service(), now()
+    today = moment.date()
+    mine = service.list_for(user)
+    held = [b for b in mine if b.status != "Cancelled"]
+    booked_days = {b.start_at.date() for b in held}
+
+    this_month = today.replace(day=1)
+    last_month = (this_month - timedelta(days=1)).replace(day=1)
+    next_month = (this_month + timedelta(days=32)).replace(day=1)
+    months = [_month_grid(m, booked_days, today) for m in (last_month, this_month, next_month)]
+
+    def hours_in(first):
+        return sum(b.hours for b in held if (b.start_at.year, b.start_at.month) == (first.year, first.month))
+    hours_now, hours_before = hours_in(this_month), hours_in(last_month)
+    change = round((hours_now - hours_before) / hours_before * 100) if hours_before else None
+
+    upcoming = sorted((b for b in mine if b.status == "Confirmed" and b.end_at >= moment),
+                      key=lambda b: b.start_at)
+    recent = sorted((b for b in mine if b.start_at < moment), key=lambda b: b.start_at, reverse=True)
+    counts = {s: sum(1 for b in mine if b.status == s) for s in STATUSES}
+    finished = counts["Completed"] + counts["No show"]
+    attendance = round(counts["Completed"] / finished * 100) if finished else None
+
+    weekday_hours = [0.0] * 7
+    for b in held:
+        weekday_hours[b.start_at.weekday()] += b.hours
+    top = max(weekday_hours)
+
+    resources = ResourceRepository(get_db())
+    bookable = {r.type_name for r in service.bookable_by(user, resources.active())}
+    next_booking = upcoming[0] if upcoming else None
+    return dict(
+        months=months, hours_now=hours_now, hours_before=hours_before, change=change,
+        upcoming=upcoming[:4], upcoming_total=len(upcoming), recent=recent[:max(0, 4 - len(upcoming))],
+        days_this_month=len(months[1]['days']), counts=counts, attendance=attendance,
+        weekday_hours=weekday_hours, weekday_top=top,
+        types=[t for t in RESOURCE_TYPES if t in bookable],
+        next_booking=next_booking,
+        next_resource=resources.get(next_booking.resource_id) if next_booking else None,
+        check_in_opens=service.check_in_window(next_booking)[0] if next_booking else None,
+        can_tap={b.booking_id for b in upcoming if service.can_check_in_now(user, b)},
+        no_shows=counts["No show"], flag_limit=service.rules.no_show_flag_limit, today=today)
 
 
 @bp.route("/search")
@@ -282,7 +342,8 @@ def _build_report():
     tables = an.summary_tables(frame, resources, ReferenceRepository(get_db()).courses(), start, end,
                                term_start, rules)
     grid = an.heatmap(frame, sum(r.units for r in resources), start, end, rules)
-    return {"key": key, "start": start, "end": end, "frame": frame, "tables": tables, "grid": grid}
+    return {"key": key, "start": start, "end": end, "frame": frame, "tables": tables, "grid": grid,
+            "term_start": term_start}
 
 
 def _report():
@@ -294,15 +355,15 @@ def _report():
 def analytics():
     report = _report()
     tables, util = report["tables"], report["tables"]["Utilisation"]
+    k = an.kpis(report["frame"])
+    avg_util = float(util["utilisation"].mean()) if len(util) else 0.0
+    busiest = an.busiest_slots(report["grid"])
     return render_template("analytics.html", period=report["key"], periods=PERIODS,
-                           label=an.period_label(report["start"], report["end"]),
-                           k=an.kpis(report["frame"]), avg_util=float(util["utilisation"].mean()) if len(util) else 0.0,
+                           label=an.period_label(report["start"], report["end"]), k=k, avg_util=avg_util,
                            under=util[util["band"] == "Underused"].to_dict("records"),
                            high=util[util["band"] == "High demand"].to_dict("records"),
-                           fairness=tables["Course fairness"].to_dict("records"),
-                           no_shows=tables["No shows by type"].to_dict("records"),
-                           flagged=len(get_service().flagged_users()), busiest=an.busiest_slots(report["grid"]),
-                           departments=tables["By department"].to_dict("records"))
+                           flagged=len(get_service().flagged_users()), busiest=busiest,
+                           viz=viz.build(report, get_service().rules, k, avg_util, busiest))
 
 
 @bp.route("/analytics/chart/<name>.png")

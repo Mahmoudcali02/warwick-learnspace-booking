@@ -1,72 +1,256 @@
 {% extends "base.html" %}
 {% block title %}Analytics · LearnSpace{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='analytics.css') }}">{% endblock %}
+{% set arrow = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M7 17 17 7M8 7h9v9"/></svg>' %}
 {% block content %}
 <div class="spread">
   <div>
     <h1>Resource usage analytics</h1>
     <p class="lead">{{ periods[period] }}: {{ label }} · All departments <span class="tag">Synthetic sample data</span></p>
   </div>
-  <div style="display:flex;flex-wrap:wrap;gap:8px">
-    <form method="get" style="display:flex;gap:8px">
-      <label class="sr-only" for="period">Period</label>
-      <select id="period" name="period">{% for k, v in periods.items() %}<option value="{{ k }}" {% if k == period %}selected{% endif %}>{{ v }}</option>{% endfor %}</select>
-      <button class="btn ghost" type="submit">Apply</button>
+  <div class="a-actions">
+    <form method="get" class="seg-form" aria-label="Period">
+      {% for key, name in periods.items() %}
+      <button type="submit" name="period" value="{{ key }}" class="{{ 'on' if key == period }}" {% if key == period %}aria-pressed="true"{% endif %}>{{ name }}</button>
+      {% endfor %}
     </form>
-    <a class="btn ghost" href="{{ url_for('main.export', fmt='csv', period=period) }}">Export CSV</a>
+    <a class="btn ghost" href="{{ url_for('main.export', fmt='csv', period=period) }}">CSV</a>
     <a class="btn" href="{{ url_for('main.export', fmt='xlsx', period=period) }}">Export Excel</a>
   </div>
 </div>
 
-<section class="kpis" aria-label="Key figures">
-  <div class="card kpi"><p class="l">Total bookings</p><p class="v">{{ '{:,}'.format(k.total) }}</p><p class="n">{% if k.upcoming %}{{ k.upcoming }} still upcoming{% else %}All completed, cancelled or no show{% endif %}</p></div>
-  <div class="card kpi"><p class="l">Average utilisation</p><p class="v">{{ '%.0f'|format(avg_util * 100) }}%</p><p class="n">Of open hours 08:00 to 18:00 booked, across all resources</p></div>
-  <div class="card kpi"><p class="l">Cancellation rate</p><p class="v">{{ '%.1f'|format(k.cancellation_rate * 100) }}%</p><p class="n">{{ k.cancelled }} cancelled bookings</p></div>
-  <div class="card kpi"><p class="l">No show rate</p><p class="v">{{ '%.1f'|format(k.no_show_rate * 100) }}%</p>
-    <p class="n {{ 'warn' if k.no_show_rate > 0.05 else 'good' }}">{{ 'Above' if k.no_show_rate > 0.05 else 'Within' }} the 5% target</p></div>
-</section>
-
-<div class="charts">
-  <section class="card"><img src="{{ url_for('main.chart', name='most_booked', period=period) }}" alt="Horizontal bar chart of the six most booked resources in this period."></section>
-  <section class="card">
-    <img src="{{ url_for('main.chart', name='heatmap', period=period) }}" alt="Heatmap of the share of resources booked by weekday and hour.">
-    <p class="foot" style="margin-top:8px">Busiest: {% for d, h, s in busiest %}{{ d }} {{ h }} ({{ '%.0f'|format(s * 100) }}%){{ ', ' if not loop.last }}{% endfor %}</p>
+<div class="adash">
+  <!-- ========== Key figures ========== -->
+  <section class="card tile-k pink viz" aria-label="Total bookings">
+    <p class="kl">Total bookings</p>
+    <p class="kv" data-count="{{ k.total }}">{{ '{:,}'.format(k.total) }}</p>
+    {% if viz.spark %}{% set sp = viz.spark %}
+    <svg class="spark" viewBox="0 0 {{ sp.w }} {{ sp.h }}" aria-hidden="true">
+      <path class="sp-area" d="{{ sp.area }}"/><path class="sp-line" d="{{ sp.line }}" pathLength="1"/>
+      <circle class="sp-dot" cx="{{ sp.last[0] }}" cy="{{ sp.last[1] }}" r="4"/>
+    </svg>
+    {% endif %}
+    <p class="kn">{% if k.upcoming %}{{ '{:,}'.format(k.upcoming) }} still upcoming{% else %}All completed, cancelled or no show{% endif %} · weekly trend</p>
   </section>
-  <section class="card"><img src="{{ url_for('main.chart', name='weekly', period=period) }}" alt="Line chart of bookings per week of term, with deadline weeks shaded."></section>
-  <section class="card">
-    <img src="{{ url_for('main.chart', name='fairness', period=period) }}" alt="Paired bars comparing each course's share of bookings with its share of students.">
-    <ul class="list" style="font-size:13px;margin-top:10px">
-      {% for f in fairness %}<li><span>{{ f.course }}</span><span class="{{ 'good' if f.flag == 'Balanced' else 'warn' }}">{{ f.flag }} ({{ '%+.1f'|format(f.gap_points) }} points)</span></li>{% endfor %}
+
+  <section class="card tile-k viz" aria-label="Average utilisation {{ '%.0f'|format(avg_util * 100) }} percent, target line at {{ '%.0f'|format(rules.underused_threshold * 100) }} percent">
+    <div class="k-split">
+      <div>
+        <p class="kl">Average utilisation</p>
+        <p class="kv" data-count="{{ '%.0f'|format(avg_util * 100) }}" data-suffix="%">{{ '%.0f'|format(avg_util * 100) }}%</p>
+        <p class="kn">Of open hours 08:00 to 18:00, every resource.
+          <span class="{{ 'warn' if avg_util < rules.underused_threshold else 'good' }}">{{ '▼ Below' if avg_util < rules.underused_threshold else '✓ Above' }} the {{ '%.0f'|format(rules.underused_threshold * 100) }}% line</span></p>
+      </div>
+      <svg class="gauge" viewBox="0 0 120 120" aria-hidden="true">
+        {% for t in viz.util_ring %}
+        <line x1="60" y1="{{ 4 if t.mark else 8 }}" x2="60" y2="{{ 22 if t.mark else 18 }}" transform="rotate({{ t.angle }} 60 60)"
+              class="gt{{ ' on' if t.on }}{{ ' mark' if t.mark }}" style="--c:hsl({{ t.hue }}, 70%, 62%);--i:{{ t.i }}"/>
+        {% endfor %}
+      </svg>
+    </div>
+  </section>
+
+  <section class="card tile-k viz" aria-label="Cancellation rate {{ '%.1f'|format(k.cancellation_rate * 100) }} percent">
+    <p class="kl">Cancellation rate</p>
+    <p class="kv" data-count="{{ '%.1f'|format(k.cancellation_rate * 100) }}" data-decimals="1" data-suffix="%">{{ '%.1f'|format(k.cancellation_rate * 100) }}%</p>
+    <div class="waffle" aria-hidden="true">{% for on in viz.cancel_dots %}<i class="{{ 'on' if on }}" style="--i:{{ loop.index0 }}"></i>{% endfor %}</div>
+    <p class="kn">About {{ viz.cancel_dots|select|list|length }} in every 100 bookings · {{ '{:,}'.format(k.cancelled) }} cancelled</p>
+  </section>
+
+  <section class="card tile-k viz" aria-label="No show rate {{ '%.1f'|format(k.no_show_rate * 100) }} percent against a {{ viz.no_show_bullet.target }} percent target">
+    <p class="kl">No show rate</p>
+    <p class="kv" data-count="{{ '%.1f'|format(k.no_show_rate * 100) }}" data-decimals="1" data-suffix="%">{{ '%.1f'|format(k.no_show_rate * 100) }}%</p>
+    {% set nb = viz.no_show_bullet %}
+    <div class="bullet" aria-hidden="true">
+      <i class="{{ 'over' if k.no_show_rate > viz.no_show_target }}" style="width:{{ nb.width }}%"></i>
+      <b style="left:{{ nb.target_at }}%"><span>Target {{ nb.target }}%</span></b>
+    </div>
+    <p class="kn"><span class="{{ 'warn' if k.no_show_rate > viz.no_show_target else 'good' }}">{{ '▲ Above' if k.no_show_rate > viz.no_show_target else '✓ Within' }} the {{ nb.target }}% target</span> · {{ k.no_show }} missed</p>
+  </section>
+
+  <!-- ========== Weekly bookings by status ========== -->
+  <section class="card viz span8" aria-labelledby="c-week">
+    <div class="viz-head">
+      <div><h2 id="c-week">Bookings per week of term</h2><p class="muted small">Each column is split by what happened to the booking. Shaded weeks hold coursework deadlines.</p></div>
+      <p class="legend2">{% for s in [('s-done','Completed'),('s-miss','No show'),('s-cancel','Cancelled'),('s-up','Upcoming')] %}<span><i class="{{ s[0] }}"></i>{{ s[1] }}</span>{% endfor %}</p>
+    </div>
+    {% set W = viz.weekly %}
+    {% if W.weeks %}
+    <div class="cols-wrap">
+      <div class="yax" aria-hidden="true">{% for t in W.ticks %}<span style="bottom:{{ t.at }}%">{{ t.v }}</span>{% endfor %}</div>
+      <div class="cols" role="img" aria-label="Bookings per week: {% for w in W.weeks %}week {{ w.week }} {{ w.total }}{{ ', ' if not loop.last }}{% endfor %}">
+        {% for t in W.ticks %}<span class="gl" style="bottom:{{ t.at }}%"></span>{% endfor %}
+        {% for w in W.weeks %}
+        <div class="col{{ ' dl' if w.deadline }}" style="--i:{{ loop.index0 }}" data-tt="Week {{ w.week }} · from {{ w.starts }}{{ ' · deadline week' if w.deadline }}" data-tip="{{ w.tip }}&#10;Total: {{ w.total }}">
+          {% if w.deadline %}<span class="dl-tag">Deadline</span>{% endif %}
+          <div class="stack" style="height:{{ w.height }}%">
+            <span class="tot">{{ w.total }}</span>
+            {% for p in w.parts %}<i class="{{ p.css }}" style="height:{{ p.share }}%"></i>{% endfor %}
+          </div>
+          <span class="xl">W{{ w.week }}</span>
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+    {% else %}<p class="muted">No bookings in this period.</p>{% endif %}
+    <details class="data"><summary>View data</summary>
+      <table><thead><tr><th scope="col">Week</th><th scope="col">Starts</th>{% for s in ['Completed','No show','Cancelled','Upcoming'] %}<th scope="col">{{ s }}</th>{% endfor %}<th scope="col">Total</th></tr></thead>
+      <tbody>{% for w in W.weeks %}<tr><td>{{ w.week }}</td><td>{{ w.starts }}</td>{% for s in ['Completed','No show','Cancelled','Upcoming'] %}<td>{% for p in w.parts if p.label == s %}{{ p.count }}{% else %}0{% endfor %}</td>{% endfor %}<td>{{ w.total }}</td></tr>{% endfor %}</tbody></table>
+    </details>
+  </section>
+
+  <!-- ========== Departments donut ========== -->
+  <section class="card viz span4" aria-labelledby="c-dept">
+    <div class="viz-head"><div><h2 id="c-dept">Demand by department</h2><p class="muted small">Share of bookings, by the department that owns the resource</p></div></div>
+    {% set D = viz.departments %}
+    <div class="donut-wrap">
+      <svg class="donut" viewBox="0 0 120 120" role="img" aria-label="Bookings by department: {% for s in D.segments %}{{ s.name }} {{ '%.0f'|format(s.share) }} percent{{ ', ' if not loop.last }}{% endfor %}">
+        <circle cx="60" cy="60" r="46" class="d-track"/>
+        {% for s in D.segments %}
+        <circle cx="60" cy="60" r="46" pathLength="100" class="d-seg c{{ s.slot }}" style="--len:{{ s.len }};--off:{{ -s.off }};--i:{{ loop.index0 }}"
+                data-tt="{{ s.name }}" data-tip="{{ s.bookings }} bookings ({{ '%.1f'|format(s.share) }}%)&#10;{{ '%.0f'|format(s.hours) }} hours booked"/>
+        {% endfor %}
+      </svg>
+      <div class="donut-mid"><b>{{ '{:,}'.format(D.total) }}</b><small>bookings</small></div>
+    </div>
+    <ul class="d-legend">
+      {% for s in D.segments %}<li><i class="c{{ s.slot }}"></i><span>{{ s.name }}</span><b>{{ '%.0f'|format(s.share) }}%</b><small>{{ '%.0f'|format(s.hours) }} h</small></li>{% endfor %}
     </ul>
   </section>
-</div>
 
-<div class="charts">
-  <section class="card"><img src="{{ url_for('main.chart', name='utilisation', period=period) }}" alt="Bar chart of utilisation for every resource, with underused resources in orange."></section>
-  <section class="card" style="display:flex;flex-direction:column;gap:14px">
-    <div>
-      <h2>Underused resources (below {{ '%.0f'|format(rules.underused_threshold * 100) }}%)</h2>
-      <ul class="list" style="font-size:14px">
-        {% for u in under %}<li><span>{{ u.resource }}</span><span class="warn">{{ '%.0f'|format(u.utilisation * 100) }}% used</span></li>{% else %}<li>None in this period.</li>{% endfor %}
-      </ul>
+  <!-- ========== Busy times dot matrix ========== -->
+  <section class="card viz span7" aria-labelledby="c-heat">
+    <div class="viz-head">
+      <div><h2 id="c-heat">When resources are busy</h2><p class="muted small">Share of all resources booked, weekdays 08:00 to 18:00. Bigger, darker dots are busier.</p></div>
     </div>
-    {% if high %}
-    <div>
-      <h2>Overbooked resources (above 85%)</h2>
-      <ul class="list" style="font-size:14px">{% for u in high %}<li><span>{{ u.resource }}</span><span class="warn">{{ '%.0f'|format(u.utilisation * 100) }}% used</span></li>{% endfor %}</ul>
+    {% set H = viz.heat %}
+    <div class="dots-m" role="img" aria-label="Busiest times: {% for d, h, s in busiest %}{{ d }} {{ h }} {{ '%.0f'|format(s * 100) }} percent{{ ', ' if not loop.last }}{% endfor %}">
+      <span></span>{% for h in H.hours %}<span class="hh">{{ h }}</span>{% endfor %}<span class="hh avg">Day avg</span>
+      {% for row in H.rows %}{% set r = loop.index0 %}
+      <span class="hd">{{ row.day }}</span>
+      {% for c in row.cells %}
+      <span class="dm" data-tt="{{ row.day }} {{ c.hour }}" data-tip="{{ c.pct }}% of resources booked{{ ' · busiest #' ~ c.rank if c.rank }}" style="--i:{{ r + loop.index0 }}">
+        <i style="--s:{{ c.size }}%;--t:{{ c.tone }}%"></i>{% if c.rank %}<em>{{ c.rank }}</em>{% endif %}
+      </span>
+      {% endfor %}
+      <span class="davg" data-tt="{{ row.day }}" data-tip="{{ row.mean }}% booked on average across the day"><i style="width:{{ row.mean_w }}%"></i><b>{{ row.mean }}%</b></span>
+      {% endfor %}
     </div>
-    {% endif %}
-    <div>
-      <h2>Demand by department</h2>
-      <ul class="list" style="font-size:14px">{% for d in departments %}<li><span>{{ d.department }}</span><span>{{ d.bookings }} bookings, {{ '%.0f'|format(d.hours) }} hours</span></li>{% endfor %}</ul>
-    </div>
-    <div>
-      <h2>No show rate by resource type</h2>
-      <ul class="list" style="font-size:14px">{% for n in no_shows %}<li><span>{{ n.resource_type }}</span><span class="{{ 'warn' if n.no_show_rate > 0.05 }}">{{ '%.1f'|format(n.no_show_rate * 100) }}% of {{ n.finished }}</span></li>{% else %}<li>No finished bookings yet.</li>{% endfor %}</ul>
-      <p class="foot" style="margin-top:8px">{{ flagged }} {{ 'person' if flagged == 1 else 'people' }} with more than {{ rules.no_show_flag_limit }} no shows {{ 'is' if flagged == 1 else 'are' }} flagged. <a href="{{ url_for('main.bookings') }}">See who on Manage bookings</a>.</p>
-    </div>
-    <div class="alert info" style="font-size:14px">
-      <strong>Privacy of reports.</strong> Reports show totals by resource, course and time only. No names or IDs appear in charts or exports, and courses with fewer than {{ rules.min_group_size }} students booking are merged into "Other".
+    <div class="heat-foot">
+      <span class="scale" aria-hidden="true"><i style="--s:30%;--t:20%"></i><i style="--s:55%;--t:45%"></i><i style="--s:78%;--t:70%"></i><i style="--s:100%;--t:100%"></i> 0% to {{ H.top }}%</span>
+      <span class="busy">{% for d, h, s in busiest %}<em>{{ loop.index }}</em>{{ d }} {{ h }} · {{ '%.0f'|format(s * 100) }}%{% if not loop.last %}<span class="sep"></span>{% endif %}{% endfor %}</span>
     </div>
   </section>
+
+  <!-- ========== Most booked leaderboard ========== -->
+  <section class="card viz span5" aria-labelledby="c-most">
+    <div class="viz-head"><div><h2 id="c-most">Most booked</h2><p class="muted small">Top resources and their share of all bookings</p></div></div>
+    <ol class="leaders">
+      {% for m in viz.leaders %}
+      <li style="--i:{{ loop.index0 }}" data-tt="{{ m.resource }}" data-tip="{{ m.bookings }} bookings · {{ '%.1f'|format(m.share) }}% of all">
+        <span class="rk{{ ' gold' if m.rank == 1 }}">{{ m.rank }}</span>
+        <span class="ln"><b>{{ m.resource }}</b><small>{{ m.type }}</small><span class="lbar"><i style="width:{{ m.width }}%"></i></span></span>
+        <span class="lv"><b>{{ m.bookings }}</b><small>{{ '%.0f'|format(m.share) }}%</small></span>
+      </li>
+      {% else %}<li class="muted">No bookings in this period.</li>{% endfor %}
+    </ol>
+  </section>
+
+  <!-- ========== Utilisation with zones ========== -->
+  <section class="card viz span7" aria-labelledby="c-util">
+    {% set U = viz.util %}
+    <div class="viz-head">
+      <div><h2 id="c-util">Utilisation by resource</h2><p class="muted small">Booked hours as a share of open hours. Below {{ U.threshold }}% counts as underused.</p></div>
+      <p class="legend2"><span><i class="u-mid"></i>In use</span><span><i class="u-low"></i>Underused</span>{% if U.high_at %}<span><i class="u-high"></i>High demand</span>{% endif %}</p>
+    </div>
+    <div class="ubars" style="--low:{{ U.low_at }}%">
+      <div class="urow uhead" aria-hidden="true"><span></span><span class="utrack"><b class="zl" style="left:0;width:{{ U.low_at }}%">Underused</b>{% if U.high_at %}<b class="zl hi" style="left:{{ U.high_at }}%;right:0">High demand</b>{% endif %}</span><span></span></div>
+      {% for u in U.bars %}
+      <div class="urow" style="--i:{{ loop.index0 }}" data-tt="{{ u.resource }}" data-tip="{{ u.pct }}% used · {{ u.booked }} of {{ u.open }} open hours booked{{ ' · underused' if u.band == 'low' }}{{ ' · high demand' if u.band == 'high' }}">
+        <span class="hl"><b>{{ u.resource }}</b><small>{{ u.type }}</small></span>
+        <span class="utrack"><i class="u-{{ u.band }}" style="width:{{ u.width }}%"></i></span>
+        <span class="hv">{{ u.pct }}%</span>
+      </div>
+      {% endfor %}
+      <div class="urow uaxis" aria-hidden="true"><span></span><span class="utrack">{% for t in U.ticks %}<em style="left:{{ t.at }}%">{{ t.v }}</em>{% endfor %}</span><span></span></div>
+    </div>
+    <details class="data"><summary>View data</summary>
+      <table><thead><tr><th scope="col">Resource</th><th scope="col">Type</th><th scope="col">Booked hours</th><th scope="col">Open hours</th><th scope="col">Utilisation</th></tr></thead>
+      <tbody>{% for u in U.bars %}<tr><td>{{ u.resource }}</td><td>{{ u.type }}</td><td>{{ u.booked }}</td><td>{{ u.open }}</td><td>{{ u.pct }}%</td></tr>{% endfor %}</tbody></table>
+    </details>
+  </section>
+
+  <div class="span5 a-stack">
+  <!-- ========== Fairness dumbbells ========== -->
+  <section class="card viz" aria-labelledby="c-fair">
+    <div class="viz-head">
+      <div><h2 id="c-fair">Fair access by course</h2><p class="muted small">Does each course get bookings in line with its size?</p></div>
+      <p class="legend2"><span><i class="dot-b"></i>Bookings</span><span><i class="dot-s"></i>Students</span></p>
+    </div>
+    {% set F = viz.fair %}
+    <div class="bells">
+      {% for f in F.rows %}
+      <div class="bell" style="--i:{{ loop.index0 }}" data-tt="{{ f.course }}" data-tip="{{ f.b }}% of bookings · {{ f.s }}% of students&#10;{{ f.flag }} ({{ '%+.1f'|format(f.gap) }} points)">
+        <span class="bl"><b>{{ f.course }}</b>
+          <small class="{{ 'good' if f.flag == 'Balanced' else 'warn' }}">{{ '✓' if f.flag == 'Balanced' else ('▲' if f.flag == 'High demand' else '▼') }} {{ f.flag }} · {{ '%+.1f'|format(f.gap) }} pts</small></span>
+        <span class="btrack">
+          <i class="link {{ 'up' if f.gap > 0 else 'down' }}" style="left:{{ f.lo }}%;width:{{ f.len }}%"></i>
+          <i class="pt s" style="left:{{ f.s_at }}%"></i>
+          <i class="pt b" style="left:{{ f.b_at }}%"></i>
+        </span>
+      </div>
+      {% endfor %}
+      <div class="bell baxis" aria-hidden="true"><span></span><span class="btrack">{% for t in F.ticks %}<em style="left:{{ t.at }}%">{{ t.v }}</em>{% endfor %}</span></div>
+    </div>
+    <details class="data"><summary>View data</summary>
+      <table><thead><tr><th scope="col">Course</th><th scope="col">Bookings</th><th scope="col">Students</th><th scope="col">Gap</th></tr></thead>
+      <tbody>{% for f in F.rows %}<tr><td>{{ f.course }}</td><td>{{ f.b }}%</td><td>{{ f.s }}%</td><td>{{ f.flag }} ({{ '%+.1f'|format(f.gap) }} points)</td></tr>{% endfor %}</tbody></table>
+    </details>
+  </section>
+
+  <!-- ========== No shows by type ========== -->
+  <section class="card viz" aria-labelledby="c-ns">
+    {% set N = viz.no_shows %}
+    <div class="viz-head">
+      <div><h2 id="c-ns">No show rate by resource type</h2><p class="muted small">Share of finished bookings where nobody tapped in. Target: under {{ N.target }}%.</p></div>
+    </div>
+    <div class="ubars ns" style="--tg:{{ N.target_at }}%">
+      <div class="urow uhead" aria-hidden="true"><span></span><span class="utrack"><b class="tg-l" style="left:{{ N.target_at }}%">{{ N.target }}% target</b></span><span></span></div>
+      {% for b in N.bars %}
+      <div class="urow" style="--i:{{ loop.index0 }}" data-tt="{{ b.type }}" data-tip="{{ b.missed }} missed of {{ b.finished }} finished ({{ b.pct }}%)">
+        <span class="hl"><b>{{ b.type }}</b><small>{{ b.finished }} finished</small></span>
+        <span class="utrack"><i class="{{ 'u-low' if b.over else 'u-mid' }}" style="width:{{ b.width }}%"></i></span>
+        <span class="hv {{ 'warn' if b.over else 'good' }}">{{ '▲' if b.over else '✓' }} {{ b.pct }}%</span>
+      </div>
+      {% else %}<p class="muted">No finished bookings yet.</p>{% endfor %}
+      <div class="urow uaxis" aria-hidden="true"><span></span><span class="utrack">{% for t in N.ticks %}<em style="left:{{ t.at }}%">{{ t.v }}</em>{% endfor %}</span><span></span></div>
+    </div>
+  </section>
+
+  </div>
+
+  <!-- ========== Needs attention ========== -->
+  <section class="card span12 attention" aria-labelledby="c-att">
+    <h2 id="c-att">Needs attention</h2>
+    <div class="att-block">
+      <h3>Underused resources (below {{ '%.0f'|format(rules.underused_threshold * 100) }}%)</h3>
+      <ul class="chips-list">{% for u in under %}<li><span>{{ u.resource }}</span><b class="warn">{{ '%.0f'|format(u.utilisation * 100) }}%</b></li>{% else %}<li><span>None in this period.</span></li>{% endfor %}</ul>
+    </div>
+    {% if high %}
+    <div class="att-block">
+      <h3>Overbooked resources (above 85%)</h3>
+      <ul class="chips-list">{% for u in high %}<li><span>{{ u.resource }}</span><b class="warn">{{ '%.0f'|format(u.utilisation * 100) }}%</b></li>{% endfor %}</ul>
+    </div>
+    {% endif %}
+    <a class="att-row" href="{{ url_for('main.bookings') }}">
+      <span class="att-n">{{ flagged }}</span>
+      <span><b>{{ 'person' if flagged == 1 else 'people' }} to review</b><small>Flagged with more than {{ rules.no_show_flag_limit }} no shows. See who on Manage bookings.</small></span>
+      <span class="round">{{ arrow|safe }}</span>
+    </a>
+    <p class="privacy"><b>Privacy of reports.</b> Totals by resource, course and time only. No names or IDs appear in charts or exports, and courses with fewer than {{ rules.min_group_size }} students booking are merged into "Other".</p>
+  </section>
 </div>
+
+<div class="viz-tip" role="tooltip" hidden></div>
+<script src="{{ url_for('static', filename='charts.js') }}" defer></script>
 {% endblock %}
