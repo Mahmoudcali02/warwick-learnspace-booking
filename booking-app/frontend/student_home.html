@@ -39,7 +39,7 @@
     <div class="spread" style="align-items:flex-start">
       <div>
         <h2 id="hours-h" class="eyebrow">Hours booked in {{ months[1].full }}</h2>
-        <p class="big"><b data-count="{{ hours_now }}" data-decimals="{{ 0 if hours_now == hours_now|int else 1 }}">{{ '%g'|format(hours_now) }}</b><span>h</span></p>
+        <p class="big"><b>{{ '%g'|format(hours_now) }}</b><span>h</span></p>
         <p class="sub">
           {% if change is not none %}<strong>{{ '+' if change >= 0 }}{{ change }}%</strong> compared with {{ months[0].full }} ({{ '%g'|format(hours_before) }}h)
           {% elif hours_now %}Nothing booked in {{ months[0].full }}, so this is a fresh start
@@ -171,12 +171,12 @@
               stroke-width="3.4" stroke-linecap="round"/>
         {% endfor %}
       </svg>
-      <div class="ring-mid"><b>{% if attendance is not none %}<span class="num" data-count="{{ attendance }}">{{ attendance }}</span><span>%</span>{% else %}–{% endif %}</b><small>Attendance</small></div>
+      <div class="ring-mid"><b>{% if attendance is not none %}<span class="num">{{ attendance }}</span><span>%</span>{% else %}–{% endif %}</b><small>Attendance</small></div>
     </div>
     <div class="trio">
-      <div style="--i:0"><b data-count="{{ counts['Completed'] }}">{{ counts['Completed'] }}</b><small>Attended</small></div>
-      <div style="--i:1"><b data-count="{{ counts['No show'] }}">{{ counts['No show'] }}</b><small>No shows</small></div>
-      <div style="--i:2"><b data-count="{{ counts['Cancelled'] }}">{{ counts['Cancelled'] }}</b><small>Cancelled</small></div>
+      <div style="--i:0"><b>{{ counts['Completed'] }}</b><small>Attended</small></div>
+      <div style="--i:1"><b>{{ counts['No show'] }}</b><small>No shows</small></div>
+      <div style="--i:2"><b>{{ counts['Cancelled'] }}</b><small>Cancelled</small></div>
     </div>
   </section>
 
@@ -201,5 +201,4 @@
   </section>
 </div>
 <p class="foot">You see only your own bookings. Each person can hold up to {{ rules.max_bookings_per_resource }} upcoming bookings per resource, up to {{ rules.max_days_ahead }} days ahead.</p>
-<script src="{{ url_for('static', filename='charts.js') }}" defer></script>
 {% endblock %}

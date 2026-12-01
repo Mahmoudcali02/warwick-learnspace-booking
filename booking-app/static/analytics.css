@@ -1,8 +1,4 @@
-/* Analytics page charts. HTML and SVG drawn from the report tables, revealed on scroll by charts.js.
-   Series colours were checked with the dataviz palette validator (colour blind separation and contrast):
-   status stack  violet, orange, magenta, blue  (completed, no show, cancelled, upcoming)
-   departments   violet, teal, orange, blue, magenta
-   heat          one violet hue, light to dark */
+
 body.soft {
   --s-done: #7B4FD6; --s-miss: #E0700F; --s-cancel: #C2449B; --s-up: #2F8FD8;
   --c1: #7B4FD6; --c2: #00A88A; --c3: #E0700F; --c4: #3E8EDE; --c5: #D9468F;
@@ -70,14 +66,14 @@ body.soft {
 .stack i:last-of-type { border-radius: 7px 7px 0 0; }
 .stack .tot { position: absolute; bottom: 100%; left: 50%; transform: translateX(-50%); padding-bottom: 4px; font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .xl { position: absolute; bottom: -22px; font-size: 11px; color: var(--muted); }
-.col.hover .stack, .col:focus-visible .stack { filter: brightness(1.08); box-shadow: 0 0 0 3px rgba(22,24,29,.12); }
+.col:hover .stack, .col:focus-visible .stack { filter: brightness(1.08); box-shadow: 0 0 0 3px rgba(22,24,29,.12); }
 
 /* ---------- donut ---------- */
 .donut-wrap { position: relative; width: 200px; margin: 0 auto; }
 .donut { width: 100%; height: auto; display: block; transform: rotate(-90deg); overflow: visible; }
 .d-track { fill: none; stroke: #F1F2F6; stroke-width: 16; }
 .d-seg { fill: none; stroke: var(--c); stroke-width: 16; stroke-dasharray: var(--len) calc(100 - var(--len)); stroke-dashoffset: var(--off); outline: none; cursor: default; transition: stroke-width .2s; }
-.d-seg.hover, .d-seg:focus-visible { stroke-width: 21; }
+.d-seg:hover, .d-seg:focus-visible { stroke-width: 21; }
 .donut-mid { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; pointer-events: none; }
 .donut-mid b { font-size: 30px; font-weight: 300; letter-spacing: -.03em; } .donut-mid small { font-size: 11px; color: var(--muted); }
 .d-legend { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
@@ -93,7 +89,7 @@ body.soft {
 .dm i { width: var(--s); aspect-ratio: 1; border-radius: 50%; background: color-mix(in oklab, var(--heat) var(--t), #EDE6FB); }
 .dm em { position: absolute; top: 0; right: 0; width: 16px; height: 16px; border-radius: 50%; background: var(--ink); color: #fff;
   font-style: normal; font-size: 9.5px; font-weight: 700; display: grid; place-items: center; box-shadow: 0 0 0 2px #fff; }
-.dm.hover, .dm:focus-visible { background: #F4F1FB; }
+.dm:hover, .dm:focus-visible { background: #F4F1FB; }
 .davg { display: flex; align-items: center; gap: 6px; padding-left: 4px; cursor: default; outline: none; }
 .davg i { height: 8px; border-radius: 0 4px 4px 0; background: color-mix(in oklab, var(--heat) 55%, #EDE6FB); max-width: 46px; }
 .davg b { font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; }
@@ -108,7 +104,7 @@ body.soft {
 /* ---------- leaderboard ---------- */
 .leaders { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .leaders li { display: grid; grid-template-columns: 30px 1fr auto; gap: 12px; align-items: center; padding: 8px 10px; border-radius: 16px; outline: none; cursor: default; }
-.leaders li.hover, .leaders li:focus-visible { background: #F6F4FC; }
+.leaders li:hover, .leaders li:focus-visible { background: #F6F4FC; }
 .rk { width: 30px; height: 30px; border-radius: 10px; display: grid; place-items: center; font-weight: 600; font-size: 13px; background: #F3F5FA; color: var(--muted); }
 .rk.gold { background: var(--pink); color: #6E1D5B; }
 .ln { display: flex; flex-direction: column; min-width: 0; }
@@ -123,7 +119,7 @@ body.soft {
 .ubars { display: flex; flex-direction: column; overflow: hidden; }
 .ubars .zl, .ubars .tg-l { z-index: 3; }
 .urow { display: grid; grid-template-columns: minmax(140px, 36%) 1fr 58px; gap: 12px; align-items: center; padding: 4px 0; outline: none; cursor: default; border-radius: 10px; }
-.urow:not(.uhead):not(.uaxis).hover, .urow:focus-visible { background: #F6F4FC; }
+.urow:not(.uhead):not(.uaxis):hover, .urow:focus-visible { background: #F6F4FC; }
 .urow .hl { display: flex; flex-direction: column; text-align: right; min-width: 0; }
 .urow .hl b { font-weight: 500; font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .urow .hl small { font-size: 10.5px; color: var(--muted); }
@@ -144,7 +140,7 @@ body.soft {
 /* ---------- fairness dumbbells ---------- */
 .bells { display: flex; flex-direction: column; gap: 6px; }
 .bell { display: grid; grid-template-columns: minmax(130px, 42%) 1fr; gap: 14px; align-items: center; padding: 6px 4px; border-radius: 12px; outline: none; cursor: default; }
-.bell:not(.baxis).hover, .bell:focus-visible { background: #F6F4FC; }
+.bell:not(.baxis):hover, .bell:focus-visible { background: #F6F4FC; }
 .bl { display: flex; flex-direction: column; text-align: right; }
 .bl b { font-weight: 500; font-size: 12.5px; } .bl small { font-size: 10.5px; font-weight: 600; }
 .btrack { position: relative; height: 18px; margin-right: 8px; }
@@ -179,38 +175,10 @@ details.data summary { cursor: pointer; font-size: 12.5px; font-weight: 600; col
 details.data summary:hover { color: var(--ink); }
 details.data table { min-width: 0; margin-top: 8px; font-size: 13px; }
 details.data td, details.data th { padding: 6px 10px; }
-.viz-tip { position: fixed; left: 0; top: 0; z-index: 50; pointer-events: none; display: flex; flex-direction: column; gap: 3px;
-  background: var(--ink); color: #fff; border-radius: 12px; padding: 9px 12px; font-size: 12px; max-width: 280px; box-shadow: 0 12px 28px -10px rgba(22,24,29,.5); }
-.viz-tip[hidden] { display: none; }
-.viz-tip b { font-weight: 600; } .viz-tip span { color: #D4D7E0; white-space: pre-line; line-height: 1.5; }
 
-/* ---------- scroll reveal (only while the script runs; skipped for reduced motion) ---------- */
-.viz-js .viz .stack { transform: scaleY(0); transform-origin: bottom; transition: transform .8s cubic-bezier(.2,.8,.2,1) calc(var(--i) * 70ms + 100ms); }
-.viz-js .viz.in .stack { transform: none; }
-.viz-js .viz .tot, .viz-js .viz .dl-tag { opacity: 0; transition: opacity .4s ease calc(var(--i, 0) * 70ms + 750ms); }
-.viz-js .viz.in .tot, .viz-js .viz.in .dl-tag { opacity: 1; }
-.viz-js .viz .col.dl::before { opacity: 0; transition: opacity .6s ease; } .viz-js .viz.in .col.dl::before { opacity: 1; }
-.viz-js .viz .d-seg { stroke-dasharray: 0 100; transition: stroke-dasharray .9s cubic-bezier(.3,.7,.2,1) calc(var(--i) * 180ms + 150ms), stroke-width .2s; }
-.viz-js .viz.in .d-seg { stroke-dasharray: var(--len) calc(100 - var(--len)); }
-.viz-js .viz .dm i { transform: scale(0); transition: transform .5s cubic-bezier(.3,1.5,.5,1) calc(var(--i) * 40ms + 100ms); }
-.viz-js .viz.in .dm i { transform: none; }
-.viz-js .viz .dm em, .viz-js .viz .davg { opacity: 0; transition: opacity .4s ease 1s; }
-.viz-js .viz.in .dm em, .viz-js .viz.in .davg { opacity: 1; }
-.viz-js .viz .leaders li, .viz-js .viz .bell:not(.baxis) { opacity: 0; transform: translateY(8px); transition: opacity .5s ease calc(var(--i) * 80ms), transform .5s ease calc(var(--i) * 80ms); }
-.viz-js .viz.in .leaders li, .viz-js .viz.in .bell { opacity: 1; transform: none; }
-.viz-js .viz .lbar i, .viz-js .viz .utrack i, .viz-js .viz .bullet i, .viz-js .viz .link { transform: scaleX(0); transform-origin: left; transition: transform .9s cubic-bezier(.2,.8,.2,1) calc(var(--i, 0) * 55ms + 200ms); }
-.viz-js .viz.in .lbar i, .viz-js .viz.in .utrack i, .viz-js .viz.in .bullet i, .viz-js .viz.in .link { transform: none; }
-.viz-js .viz .pt { opacity: 0; transform: translate(-50%, -50%) scale(0); transition: opacity .3s, transform .45s cubic-bezier(.3,1.6,.5,1); transition-delay: calc(var(--i) * 80ms + 500ms); }
-.viz-js .viz.in .pt { opacity: 1; transform: translate(-50%, -50%) scale(1); }
-.viz-js .viz .gt.on { stroke: #E8EBF2; transition: stroke .3s ease calc(var(--i) * 22ms + 200ms); }
-.viz-js .viz.in .gt.on { stroke: var(--c); }
-.viz-js .viz .waffle i.on { background: #ECEEF4; transition: background .3s ease calc(var(--i) * 45ms + 200ms); }
-.viz-js .viz.in .waffle i.on { background: var(--s-cancel); }
-.viz-js .viz .sp-line { stroke-dasharray: 1; stroke-dashoffset: 1; transition: stroke-dashoffset 1.4s cubic-bezier(.4,0,.2,1) .2s; }
-.viz-js .viz.in .sp-line { stroke-dashoffset: 0; }
-.viz-js .viz .sp-area, .viz-js .viz .sp-dot { opacity: 0; transition: opacity .6s ease 1.3s; }
-.viz-js .viz.in .sp-area, .viz-js .viz.in .sp-dot { opacity: 1; }
-@media (prefers-reduced-motion: reduce) { .viz-js .viz, .viz-js .viz * { transition: none !important; } }
+ 
+
+ 
 
 @media (max-width: 1180px) {
   .attention { grid-template-columns: 1fr; }
