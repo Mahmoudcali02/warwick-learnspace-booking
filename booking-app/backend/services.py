@@ -285,10 +285,13 @@ class BookingService:
         if owner is None:
             raise BookingError(["The person for this booking was not found."])
         booking = replace(booking, status=CONFIRMED, booking_id=None)
-        self.validate(booking, owner)
-        now = self.clock()
-        new_id = self.bookings.add(booking, now)
-        self.audit.record(actor.user_id, "create", new_id, f"{booking.start_at:%d %b %H:%M}", now)
+        # the clash check and the save run under one write lock, so two people pressing Book
+        # at the same moment are handled one after the other and the second one sees the clash
+        with self.bookings.db.transaction(immediate=True):
+            self.validate(booking, owner)
+            now = self.clock()
+            new_id = self.bookings.add(booking, now)
+            self.audit.record(actor.user_id, "create", new_id, f"{booking.start_at:%d %b %H:%M}", now)
         return new_id
 
     def update(self, actor: User, booking_id: int, changes: dict) -> Booking:
@@ -300,12 +303,13 @@ class BookingService:
         updated = replace(current, **changes)
         moved = (updated.start_at, updated.end_at, updated.resource_id) != \
                 (current.start_at, current.end_at, current.resource_id)
-        self.validate(updated, self.users.get(updated.user_id), exclude_id=booking_id,
-                      check_window_rule=moved)
-        now = self.clock()
-        self.bookings.update(updated, now)
-        action = "cancel" if updated.status == CANCELLED and current.status != CANCELLED else "update"
-        self.audit.record(actor.user_id, action, booking_id, ", ".join(sorted(changes)), now)
+        with self.bookings.db.transaction(immediate=True):     # same lock as create
+            self.validate(updated, self.users.get(updated.user_id), exclude_id=booking_id,
+                          check_window_rule=moved)
+            now = self.clock()
+            self.bookings.update(updated, now)
+            action = "cancel" if updated.status == CANCELLED and current.status != CANCELLED else "update"
+            self.audit.record(actor.user_id, action, booking_id, ", ".join(sorted(changes)), now)
         return self.bookings.get(booking_id)
 
     def cancel(self, actor: User, booking_id: int) -> Booking:
