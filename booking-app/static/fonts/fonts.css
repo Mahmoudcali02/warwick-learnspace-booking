@@ -1,0 +1,11 @@
+/* Plus Jakarta Sans (SIL Open Font License 1.1), served by LearnSpace itself.
+   Pages load nothing from other websites, so the demo works offline and no visitor's
+   IP address is sent to a third party. Run tools/fetch_fonts.py once to download the font file.
+   If the file is missing, the browser falls back to the system font in theme.css. */
+@font-face {
+  font-family: "Plus Jakarta Sans";
+  font-style: normal;
+  font-weight: 300 700;
+  font-display: swap;
+  src: url("PlusJakartaSans-latin.woff2") format("woff2");
+}

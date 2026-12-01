@@ -331,3 +331,32 @@ def test_bookings_filters(client):
     assert "chip Confirmed" not in page and "chip Cancelled" in page
     page = client.get("/bookings?q=Laptop").get_data(as_text=True)
     assert "Laptop loan" in page and "Quiet Pod" not in page
+
+
+# privacy and offline demo: every file a page needs comes from this app
+def test_pages_load_nothing_from_other_websites(client):
+    pages = [client.get("/login").get_data(as_text=True)]
+    login(client, "u2100001")
+    pages += [client.get(path).get_data(as_text=True) for path in ("/", "/search", "/bookings")]
+    for page in pages:
+        assert "https://" not in page and "http://" not in page
+    assert client.get("/static/fonts/fonts.css").status_code == 200
+
+
+def test_admin_analytics_loads_nothing_from_other_websites(client):
+    login(client, "admin01")
+    page = client.get("/analytics").get_data(as_text=True)
+    assert "https://" not in page and "http://" not in page
+
+
+def test_pages_are_python_html_and_css_only(client):
+    """Everything is worked out in Python. Pages need no JavaScript: hover labels are native titles."""
+    login(client, "u2100001")
+    pages = [client.get(path).get_data(as_text=True) for path in ("/", "/search", "/bookings")]
+    client.post("/logout", data={"csrf_token": token(client, "/bookings")})
+    login(client, "admin01")
+    pages += [client.get(path).get_data(as_text=True) for path in ("/analytics", "/bookings", "/admin/resources")]
+    for page in pages:
+        assert "<script" not in page
+    assert 'title="Week ' in pages[3]                       # analytics bars still label themselves on hover
+

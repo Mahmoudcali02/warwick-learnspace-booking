@@ -23,7 +23,7 @@
   <!-- ========== Key figures ========== -->
   <section class="card tile-k pink viz" aria-label="Total bookings">
     <p class="kl">Total bookings</p>
-    <p class="kv" data-count="{{ k.total }}">{{ '{:,}'.format(k.total) }}</p>
+    <p class="kv">{{ '{:,}'.format(k.total) }}</p>
     {% if viz.spark %}{% set sp = viz.spark %}
     <svg class="spark" viewBox="0 0 {{ sp.w }} {{ sp.h }}" aria-hidden="true">
       <path class="sp-area" d="{{ sp.area }}"/><path class="sp-line" d="{{ sp.line }}" pathLength="1"/>
@@ -37,7 +37,7 @@
     <div class="k-split">
       <div>
         <p class="kl">Average utilisation</p>
-        <p class="kv" data-count="{{ '%.0f'|format(avg_util * 100) }}" data-suffix="%">{{ '%.0f'|format(avg_util * 100) }}%</p>
+        <p class="kv">{{ '%.0f'|format(avg_util * 100) }}%</p>
         <p class="kn">Of open hours 08:00 to 18:00, every resource.
           <span class="{{ 'warn' if avg_util < rules.underused_threshold else 'good' }}">{{ '▼ Below' if avg_util < rules.underused_threshold else '✓ Above' }} the {{ '%.0f'|format(rules.underused_threshold * 100) }}% line</span></p>
       </div>
@@ -52,14 +52,14 @@
 
   <section class="card tile-k viz" aria-label="Cancellation rate {{ '%.1f'|format(k.cancellation_rate * 100) }} percent">
     <p class="kl">Cancellation rate</p>
-    <p class="kv" data-count="{{ '%.1f'|format(k.cancellation_rate * 100) }}" data-decimals="1" data-suffix="%">{{ '%.1f'|format(k.cancellation_rate * 100) }}%</p>
+    <p class="kv">{{ '%.1f'|format(k.cancellation_rate * 100) }}%</p>
     <div class="waffle" aria-hidden="true">{% for on in viz.cancel_dots %}<i class="{{ 'on' if on }}" style="--i:{{ loop.index0 }}"></i>{% endfor %}</div>
     <p class="kn">About {{ viz.cancel_dots|select|list|length }} in every 100 bookings · {{ '{:,}'.format(k.cancelled) }} cancelled</p>
   </section>
 
   <section class="card tile-k viz" aria-label="No show rate {{ '%.1f'|format(k.no_show_rate * 100) }} percent against a {{ viz.no_show_bullet.target }} percent target">
     <p class="kl">No show rate</p>
-    <p class="kv" data-count="{{ '%.1f'|format(k.no_show_rate * 100) }}" data-decimals="1" data-suffix="%">{{ '%.1f'|format(k.no_show_rate * 100) }}%</p>
+    <p class="kv">{{ '%.1f'|format(k.no_show_rate * 100) }}%</p>
     {% set nb = viz.no_show_bullet %}
     <div class="bullet" aria-hidden="true">
       <i class="{{ 'over' if k.no_show_rate > viz.no_show_target }}" style="width:{{ nb.width }}%"></i>
@@ -81,7 +81,7 @@
       <div class="cols" role="img" aria-label="Bookings per week: {% for w in W.weeks %}week {{ w.week }} {{ w.total }}{{ ', ' if not loop.last }}{% endfor %}">
         {% for t in W.ticks %}<span class="gl" style="bottom:{{ t.at }}%"></span>{% endfor %}
         {% for w in W.weeks %}
-        <div class="col{{ ' dl' if w.deadline }}" style="--i:{{ loop.index0 }}" data-tt="Week {{ w.week }} · from {{ w.starts }}{{ ' · deadline week' if w.deadline }}" data-tip="{{ w.tip }}&#10;Total: {{ w.total }}">
+        <div class="col{{ ' dl' if w.deadline }}" style="--i:{{ loop.index0 }}" title="Week {{ w.week }} · from {{ w.starts }}{{ ' · deadline week' if w.deadline }}&#10;{{ w.tip }}&#10;Total: {{ w.total }}">
           {% if w.deadline %}<span class="dl-tag">Deadline</span>{% endif %}
           <div class="stack" style="height:{{ w.height }}%">
             <span class="tot">{{ w.total }}</span>
@@ -107,8 +107,7 @@
       <svg class="donut" viewBox="0 0 120 120" role="img" aria-label="Bookings by department: {% for s in D.segments %}{{ s.name }} {{ '%.0f'|format(s.share) }} percent{{ ', ' if not loop.last }}{% endfor %}">
         <circle cx="60" cy="60" r="46" class="d-track"/>
         {% for s in D.segments %}
-        <circle cx="60" cy="60" r="46" pathLength="100" class="d-seg c{{ s.slot }}" style="--len:{{ s.len }};--off:{{ -s.off }};--i:{{ loop.index0 }}"
-                data-tt="{{ s.name }}" data-tip="{{ s.bookings }} bookings ({{ '%.1f'|format(s.share) }}%)&#10;{{ '%.0f'|format(s.hours) }} hours booked"/>
+        <circle cx="60" cy="60" r="46" pathLength="100" class="d-seg c{{ s.slot }}" style="--len:{{ s.len }};--off:{{ -s.off }};--i:{{ loop.index0 }}"><title>{{ s.name }}&#10;{{ s.bookings }} bookings ({{ '%.1f'|format(s.share) }}%)&#10;{{ '%.0f'|format(s.hours) }} hours booked</title></circle>
         {% endfor %}
       </svg>
       <div class="donut-mid"><b>{{ '{:,}'.format(D.total) }}</b><small>bookings</small></div>
@@ -129,11 +128,11 @@
       {% for row in H.rows %}{% set r = loop.index0 %}
       <span class="hd">{{ row.day }}</span>
       {% for c in row.cells %}
-      <span class="dm" data-tt="{{ row.day }} {{ c.hour }}" data-tip="{{ c.pct }}% of resources booked{{ ' · busiest #' ~ c.rank if c.rank }}" style="--i:{{ r + loop.index0 }}">
+      <span class="dm" title="{{ row.day }} {{ c.hour }}&#10;{{ c.pct }}% of resources booked{{ ' · busiest #' ~ c.rank if c.rank }}" style="--i:{{ r + loop.index0 }}">
         <i style="--s:{{ c.size }}%;--t:{{ c.tone }}%"></i>{% if c.rank %}<em>{{ c.rank }}</em>{% endif %}
       </span>
       {% endfor %}
-      <span class="davg" data-tt="{{ row.day }}" data-tip="{{ row.mean }}% booked on average across the day"><i style="width:{{ row.mean_w }}%"></i><b>{{ row.mean }}%</b></span>
+      <span class="davg" title="{{ row.day }}&#10;{{ row.mean }}% booked on average across the day"><i style="width:{{ row.mean_w }}%"></i><b>{{ row.mean }}%</b></span>
       {% endfor %}
     </div>
     <div class="heat-foot">
@@ -147,7 +146,7 @@
     <div class="viz-head"><div><h2 id="c-most">Most booked</h2><p class="muted small">Top resources and their share of all bookings</p></div></div>
     <ol class="leaders">
       {% for m in viz.leaders %}
-      <li style="--i:{{ loop.index0 }}" data-tt="{{ m.resource }}" data-tip="{{ m.bookings }} bookings · {{ '%.1f'|format(m.share) }}% of all">
+      <li style="--i:{{ loop.index0 }}" title="{{ m.resource }}&#10;{{ m.bookings }} bookings · {{ '%.1f'|format(m.share) }}% of all">
         <span class="rk{{ ' gold' if m.rank == 1 }}">{{ m.rank }}</span>
         <span class="ln"><b>{{ m.resource }}</b><small>{{ m.type }}</small><span class="lbar"><i style="width:{{ m.width }}%"></i></span></span>
         <span class="lv"><b>{{ m.bookings }}</b><small>{{ '%.0f'|format(m.share) }}%</small></span>
@@ -166,7 +165,7 @@
     <div class="ubars" style="--low:{{ U.low_at }}%">
       <div class="urow uhead" aria-hidden="true"><span></span><span class="utrack"><b class="zl" style="left:0;width:{{ U.low_at }}%">Underused</b>{% if U.high_at %}<b class="zl hi" style="left:{{ U.high_at }}%;right:0">High demand</b>{% endif %}</span><span></span></div>
       {% for u in U.bars %}
-      <div class="urow" style="--i:{{ loop.index0 }}" data-tt="{{ u.resource }}" data-tip="{{ u.pct }}% used · {{ u.booked }} of {{ u.open }} open hours booked{{ ' · underused' if u.band == 'low' }}{{ ' · high demand' if u.band == 'high' }}">
+      <div class="urow" style="--i:{{ loop.index0 }}" title="{{ u.resource }}&#10;{{ u.pct }}% used · {{ u.booked }} of {{ u.open }} open hours booked{{ ' · underused' if u.band == 'low' }}{{ ' · high demand' if u.band == 'high' }}">
         <span class="hl"><b>{{ u.resource }}</b><small>{{ u.type }}</small></span>
         <span class="utrack"><i class="u-{{ u.band }}" style="width:{{ u.width }}%"></i></span>
         <span class="hv">{{ u.pct }}%</span>
@@ -190,7 +189,7 @@
     {% set F = viz.fair %}
     <div class="bells">
       {% for f in F.rows %}
-      <div class="bell" style="--i:{{ loop.index0 }}" data-tt="{{ f.course }}" data-tip="{{ f.b }}% of bookings · {{ f.s }}% of students&#10;{{ f.flag }} ({{ '%+.1f'|format(f.gap) }} points)">
+      <div class="bell" style="--i:{{ loop.index0 }}" title="{{ f.course }}&#10;{{ f.b }}% of bookings · {{ f.s }}% of students&#10;{{ f.flag }} ({{ '%+.1f'|format(f.gap) }} points)">
         <span class="bl"><b>{{ f.course }}</b>
           <small class="{{ 'good' if f.flag == 'Balanced' else 'warn' }}">{{ '✓' if f.flag == 'Balanced' else ('▲' if f.flag == 'High demand' else '▼') }} {{ f.flag }} · {{ '%+.1f'|format(f.gap) }} pts</small></span>
         <span class="btrack">
@@ -217,7 +216,7 @@
     <div class="ubars ns" style="--tg:{{ N.target_at }}%">
       <div class="urow uhead" aria-hidden="true"><span></span><span class="utrack"><b class="tg-l" style="left:{{ N.target_at }}%">{{ N.target }}% target</b></span><span></span></div>
       {% for b in N.bars %}
-      <div class="urow" style="--i:{{ loop.index0 }}" data-tt="{{ b.type }}" data-tip="{{ b.missed }} missed of {{ b.finished }} finished ({{ b.pct }}%)">
+      <div class="urow" style="--i:{{ loop.index0 }}" title="{{ b.type }}&#10;{{ b.missed }} missed of {{ b.finished }} finished ({{ b.pct }}%)">
         <span class="hl"><b>{{ b.type }}</b><small>{{ b.finished }} finished</small></span>
         <span class="utrack"><i class="{{ 'u-low' if b.over else 'u-mid' }}" style="width:{{ b.width }}%"></i></span>
         <span class="hv {{ 'warn' if b.over else 'good' }}">{{ '▲' if b.over else '✓' }} {{ b.pct }}%</span>
@@ -251,6 +250,4 @@
   </section>
 </div>
 
-<div class="viz-tip" role="tooltip" hidden></div>
-<script src="{{ url_for('static', filename='charts.js') }}" defer></script>
 {% endblock %}
