@@ -521,3 +521,35 @@ class FriendRepository:
             "JOIN users me ON me.user_id = mine.user_id "
             "JOIN study_friends theirs ON theirs.user_id = u.user_id AND theirs.friend_uid = me.university_id "
             "WHERE mine.user_id = ?", (user_id,))]
+
+
+class ChatExampleRepository:
+    """Sentences from real chats that ended in a booking, for the Ask LearnSpace model to learn from."""
+
+    def __init__(self, db: Database):
+        self.db = db
+
+    def add(self, text: str, resource_id: int, now) -> None:
+        with self.db.transaction():
+            self.db.execute("INSERT INTO chat_examples(text, resource_id, created_at) VALUES (?, ?, ?)",
+                            (text[:300], resource_id, to_text(now)))
+
+    def all(self) -> list:
+        """(sentence, type of space, resource id) for every learned chat."""
+        return [(r[0], r[1], r[2]) for r in self.db.query(
+            "SELECT e.text, t.name, e.resource_id FROM chat_examples e "
+            "JOIN resources r ON r.resource_id = e.resource_id JOIN resource_types t ON t.type_id = r.type_id "
+            "ORDER BY e.example_id")]
+
+
+def booking_counts(db: Database, user_id: int) -> tuple:
+    """How often this person, and others on their course, booked each resource (cancelled ones left out)."""
+    mine = dict(db.query(
+        "SELECT b.resource_id, COUNT(*) FROM bookings b JOIN booking_statuses s ON s.status_id = b.status_id "
+        "WHERE b.user_id = ? AND s.name != 'Cancelled' GROUP BY b.resource_id", (user_id,)))
+    course = dict(db.query(
+        "SELECT b.resource_id, COUNT(*) FROM bookings b JOIN booking_statuses s ON s.status_id = b.status_id "
+        "JOIN users u ON u.user_id = b.user_id JOIN users me ON me.user_id = ? "
+        "WHERE u.course_id = me.course_id AND u.user_id != me.user_id AND s.name != 'Cancelled' "
+        "GROUP BY b.resource_id", (user_id,)))
+    return mine, course

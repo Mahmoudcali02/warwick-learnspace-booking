@@ -17,6 +17,7 @@ from .models import Booking
 from .repositories import AuditRepository, BookingRepository, ReferenceRepository, ResourceRepository
 from .config import AUDIENCES
 from .repositories import UserRepository
+from .assistant import load_criteria, save_criteria
 from .services import (ADMIN, BOOKER_ROLES, REPORT_ROLES, BookingError, InvalidInput, PermissionDenied,
                        ResourceService, allowed_statuses,
                        can_change, can_see_full_ids, can_view_all, only_a_clash)
@@ -149,43 +150,35 @@ def remove_friend():
     return redirect(url_for("main.profile") + "#friends")
 
 
-# Ask LearnSpace: the conversation lives in the signed session cookie, never in the database
-def _save_criteria(criteria: dict) -> dict:
-    return {k: (v.isoformat() if hasattr(v, "isoformat") else v) for k, v in criteria.items()}
-
-
-def _load_criteria(saved: dict) -> dict:
-    loaded = dict(saved or {})
-    for key, kind in (("day", date), ("start", datetime), ("end", datetime)):
-        if key in loaded and isinstance(loaded[key], str):
-            loaded[key] = date.fromisoformat(loaded[key]) if kind is date else \
-                datetime.strptime(loaded[key][:5], "%H:%M").time()
-    return loaded
+# Ask LearnSpace: a chat that floats on every page. The conversation lives in the signed session
+# cookie, never in the database. After each message the person goes back to the page they were on.
+def _back(target: str | None) -> str:
+    """Only a page on this site, never another website."""
+    if target and target.startswith("/") and not target.startswith("//") and "\\" not in target:
+        return target
+    return url_for("main.home")
 
 
 @bp.route("/ask", methods=["GET", "POST"])
 @roles_required(*BOOKER_ROLES)
 def ask():
+    if request.method == "GET":                     # the old chat page: open the floating chat instead
+        return redirect(url_for("main.search") + "#ask-chat")
     chat = session.get("ask", {"turns": [], "criteria": {}})
-    if request.method == "POST":
-        message = request.form.get("message", "").strip()[:300]
-        if message:
-            answer = get_service().ask(current_user(), message, _load_criteria(chat["criteria"]))
-            chat["turns"] = (chat["turns"] + [["you", message], ["bot", answer["reply"]]])[-12:]
-            chat["criteria"] = _save_criteria(answer["criteria"])
-            session["ask"] = chat
-        return redirect(url_for("main.ask") + "#latest")
-    answer = None
-    if chat["turns"]:          # the rooms are worked out again now, so they are never out of date
-        answer = get_service().ask(current_user(), "", _load_criteria(chat["criteria"]))
-    return render_template("ask.html", turns=chat["turns"], answer=answer)
+    message = request.form.get("message", "").strip()[:300]
+    if message:
+        answer = get_service().ask(current_user(), message, load_criteria(chat["criteria"]))
+        chat["turns"] = (chat["turns"] + [["you", message], ["bot", answer["reply"]]])[-12:]
+        chat["criteria"] = save_criteria(answer["criteria"])
+        session["ask"] = chat
+    return redirect(_back(request.form.get("back")) + "#ask-chat")
 
 
 @bp.route("/ask/clear", methods=["POST"])
 @roles_required(*BOOKER_ROLES)
 def clear_ask():
     session.pop("ask", None)
-    return redirect(url_for("main.ask"))
+    return redirect(_back(request.form.get("back")) + "#ask-chat")
 
 
 # calendar file for one booking (works with Google, Outlook and Apple calendars)
@@ -319,6 +312,7 @@ def _form_context(resource_id, day, start, end, reason, notes, errors=None,
     return dict(resource=resource, resources=resources, day=day, start=start,
                 end=end, reason=reason, notes=notes, errors=errors or [], booking=booking, reasons=REASONS, timeline=timeline,
                 can_wait=booking is None and only_a_clash(errors or []),
+                from_chat=request.values.get("from_chat") == "1",
                 day_label=start_dt.strftime("%a %d %b") if start_dt else day,
                 status=status, statuses=allowed_statuses(current_user()), history=history or [])
 
@@ -344,6 +338,10 @@ def new_booking():
             try:
                 new_id = get_service().create(user, Booking(None, user.user_id, resource_id, "Confirmed",
                                                             reason, start_dt, end_dt, notes))
+                if request.form.get("from_chat") == "1":          # the chat led here: teach the model
+                    said = [text for who, text in session.get("ask", {}).get("turns", []) if who == "you"]
+                    if said:
+                        get_service().learn_from_chat(user, said[-1], resource_id)
                 flash(f"Booking #{new_id} confirmed.", "success")
                 return redirect(url_for("main.bookings"))
             except BookingError as err:
@@ -655,7 +653,8 @@ def analytics():
                            under=util[util["band"] == "Underused"].to_dict("records"),
                            high=util[util["band"] == "High demand"].to_dict("records"),
                            flagged=len(get_service().flagged_users()), busiest=busiest,
-                           viz=viz.build(report, get_service().rules, k, avg_util, busiest))
+                           viz=viz.build(report, get_service().rules, k, avg_util, busiest),
+                           model=get_service().assistant_model().report)
 
 
 @bp.route("/analytics/chart/<name>.png")

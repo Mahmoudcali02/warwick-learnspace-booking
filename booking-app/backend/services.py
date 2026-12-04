@@ -9,7 +9,8 @@ from typing import Callable
 from .config import AUDIENCES, RESOURCE_TYPES, STATUSES, Rules
 from .models import Booking, Resource, User
 from .repositories import (AuditRepository, BookingRepository, ReferenceRepository, ResourceRepository,
-                           FriendRepository, OutboxRepository, UserRepository, WaitlistRepository)
+                           ChatExampleRepository, FriendRepository, OutboxRepository, UserRepository,
+                           WaitlistRepository, booking_counts)
 
 CONFIRMED, CANCELLED = "Confirmed", "Cancelled"
 ADMIN = "admin"
@@ -230,6 +231,7 @@ class BookingService:
         self.waitlist = WaitlistRepository(bookings.db)
         self.outbox = OutboxRepository(bookings.db)
         self.friends = FriendRepository(bookings.db)
+        self.examples = ChatExampleRepository(bookings.db)
         self.handed_over = []                # waitlist offers the last change made
         self.site_url = ""                   # start of the links in emails, set from the request
         self.mailer = None                   # sends an email when a mail server is set up (mail.py)
@@ -389,7 +391,10 @@ class BookingService:
         for w in sorted(weeks):
             run = run + 1 if w - timedelta(days=7) in weeks else 1
             best = max(best, run)
+        booked = [b for b in self.bookings.search(user_id=user.user_id)
+                  if b.status != CANCELLED and (b.start_at.year, b.start_at.month) == (now.year, now.month)]
         return {
+            "booked_hours_month": sum(b.hours for b in booked),
             "hours_month": sum(b.hours for b in this_month), "sessions_month": len(this_month),
             "hours_last_month": sum(b.hours for b in last_month), "hours_total": sum(b.hours for b in done),
             "usually": max(when, key=when.get) if when else None,
@@ -633,13 +638,60 @@ class BookingService:
         return taken
 
     # Ask LearnSpace
+    def assistant_model(self):
+        """The model trained on this LearnSpace's rooms, rules and learned chats. Retrains when they change."""
+        from .nlu import get_model
+        return get_model(self.resources.all(), self.rules, self.examples.all())
+
+    def learn_from_chat(self, user: User, text: str, resource_id: int) -> None:
+        """A chat that ended in a booking becomes a training sentence. Who typed it is not kept."""
+        if text and self.resources.get(resource_id):
+            self.examples.add(text, resource_id, self.clock())
+
+    HELLO = ("Hi! Tell me what you need, for example: quiet room for 4 tomorrow 2 to 4. You can also ask me "
+             "about the rules, like how long you can book for or what happens if you do not turn up.")
+
     def ask(self, user: User, text: str, previous: dict | None = None, ai=None) -> dict:
-        """Answers a typed request with rooms that are really free for this person. The sentence only
-        sets the search. Availability, access and clashes come from the same checks as everything else."""
+        """Answers a typed message. Requests for a space get rooms that are really free for this person
+        (availability, access and clashes come from the same checks as everything else). Questions get
+        the matching rule or room details. Greetings get a short hello."""
         from .assistant import merge, understand
+        from .nlu import room_facts
         now = self.clock()
-        wanted = merge(previous, understand(text, now.date(), ai))
-        answer = {"criteria": wanted, "results": [], "alternatives": [], "start": None, "end": None}
+        found = understand(text, now.date(), ai) if text else {}
+        answer = {"criteria": dict(previous or {}), "results": [], "alternatives": [], "start": None, "end": None,
+                  "kind": "rooms", "source": None}
+        reading = self.assistant_model().read(text) if text else None
+        has_slots = any(k in found for k in ("start", "day", "people"))
+        if reading and not has_slots:
+            intent, sure = reading["intent"]
+            if intent == "chat" and sure >= 0.6 and "type_name" not in found:
+                answer.update(kind="chat", reply=self.HELLO)
+                return answer
+            if intent == "question" and sure >= 0.55:
+                resource_id, room_sure = reading["resource"]
+                room = self.resources.get(resource_id) if resource_id != "none" and room_sure >= 0.5 else None
+                if found.get("room_code"):
+                    room = next((r for r in self.resources.all() if found["room_code"] in r.name), room)
+                if room:
+                    answer.update(kind="answer", reply=room_facts(room), source=room.name)
+                    return answer
+                (title, reply, _), score = self.assistant_model().answer(text)
+                if score < 0.12:
+                    reply, title = ("I am not sure about that. Ask me about booking length, checking in, no shows, "
+                                    "the waitlist, opening hours or your data. Or tell me what space you need."), None
+                answer.update(kind="answer", reply=reply, source=title)
+                return answer
+        if reading:
+            type_name, sure = reading["type"]
+            if type_name != "none" and sure >= 0.6:
+                found["type_name"] = type_name                       # the trained model knows the wording
+            resource_id, sure = reading["resource"]
+            if resource_id != "none" and sure >= 0.6 and not found.get("room_code"):
+                found["resource_id"] = resource_id
+                found["type_name"] = self.resources.get(resource_id).type_name
+        wanted = merge(previous, found)
+        answer["criteria"] = wanted
         if not wanted.get("start"):
             answer["reply"] = "What time would you like? For example: tomorrow 2 to 4pm."
             return answer
@@ -660,9 +712,9 @@ class BookingService:
         for hours in (1, -1, 2, -2, 3, -3):
             s2, e2 = start + timedelta(hours=hours), end + timedelta(hours=hours)
             if s2 > now and s2.date() == start.date() and e2.date() == start.date():
-                found = self._matching(user, wanted, s2, e2)
-                if found:
-                    answer["alternatives"].append({"start": s2, "end": e2, "results": found})
+                more = self._matching(user, wanted, s2, e2)
+                if more:
+                    answer["alternatives"].append({"start": s2, "end": e2, "results": more})
                     if len(answer["alternatives"]) == 2:
                         break
         answer["reply"] = f"Nothing that matches is free{who} on {when}."
@@ -674,7 +726,10 @@ class BookingService:
         return answer
 
     def _matching(self, user: User, wanted: dict, start: datetime, end: datetime) -> list:
-        """Free rooms for the whole time that fit the request, smallest suitable room first."""
+        """Free rooms for the whole time that fit the request. The room asked for by name comes first,
+        then rooms this person often books, then ones popular with their course, then the smallest."""
+        mine, course = booking_counts(self.bookings.db, user.user_id)
+        course_total = sum(course.values()) or 1
         found = []
         for resource, strip in self.find_available(start, end, wanted.get("type_name"), wanted.get("people") or 0,
                                                    wanted.get("accessible", False), user=user):
@@ -683,8 +738,14 @@ class BookingService:
                 continue
             if wanted.get("room_code") and wanted["room_code"] not in resource.name:
                 continue
-            found.append({"resource": resource, "strip": strip})
-        return sorted(found, key=lambda f: (f["resource"].capacity, f["resource"].name))[:6]
+            rid = resource.resource_id
+            named = rid == wanted.get("resource_id")
+            share = course.get(rid, 0) / course_total
+            why = "The one you asked for" if named else "You often book this" if mine.get(rid, 0) >= 2 \
+                else "Popular with your course" if share >= 0.25 and course.get(rid, 0) >= 3 else None
+            score = (100 if named else 0) + 3 * mine.get(rid, 0) + 5 * share
+            found.append({"resource": resource, "strip": strip, "why": why, "score": score})
+        return sorted(found, key=lambda f: (-f["score"], f["resource"].capacity, f["resource"].name))[:6]
 
     def free_now(self, user: User) -> list:
         """Rooms this person may book that are empty right now, with how long they stay free.

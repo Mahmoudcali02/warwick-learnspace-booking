@@ -237,3 +237,18 @@ def understand(text: str, today: date, ai=None) -> dict:
     except Exception:                                  # no internet, no credit, a bad reply: carry on
         return rules
     return merge(rules, from_ai)
+
+
+def save_criteria(criteria: dict) -> dict:
+    """The search so far, written as text so it fits in the signed session cookie."""
+    return {k: (v.isoformat() if hasattr(v, "isoformat") else v) for k, v in criteria.items()}
+
+
+def load_criteria(saved: dict) -> dict:
+    loaded = dict(saved or {})
+    if isinstance(loaded.get("day"), str):
+        loaded["day"] = date.fromisoformat(loaded["day"])
+    for key in ("start", "end"):
+        if isinstance(loaded.get(key), str):
+            loaded[key] = time.fromisoformat(loaded[key])
+    return loaded

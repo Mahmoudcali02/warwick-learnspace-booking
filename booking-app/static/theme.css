@@ -1,17 +1,17 @@
 /* LearnSpace theme: soft glassy dashboard look, used on every page for every role. Loaded after style.css.
    Text colours keep WCAG AA contrast on white, the pink card and the page background. */
 body.soft {
-  --bg: #EEF2F8; --card: #FFFFFF; --ink: #16181D; --muted: #5E6472; --line: #E6E9F0; --field: #E3E7EF;
+  --bg: #FBE4F2; --card: #FFFFFF; --ink: #16181D; --muted: #5E6472; --line: #E6E9F0; --field: #E3E7EF;
   --accent: #16181D; --accent-dark: #000; --pink: #F9D8F1; --pink-deep: #E9B4DC; --magenta: #D946B5;
   --free: #16181D; --radius: 24px;
   --shadow: 0 1px 2px rgba(22, 24, 29, .04), 0 12px 32px -12px rgba(60, 72, 110, .18);
   font-family: "Plus Jakarta Sans", Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
-  background:
-    radial-gradient(900px 520px at 88% 4%, #B9CDF2 0%, transparent 62%),
-    radial-gradient(700px 520px at 6% 30%, #E4D2F4 0%, transparent 60%),
-    radial-gradient(800px 600px at 70% 100%, #F6D3EC 0%, transparent 60%),
-    radial-gradient(600px 400px at 20% 95%, #CFE3F7 0%, transparent 65%),
-    linear-gradient(180deg, #DDE6F5 0%, #E9E6F5 55%, #F1E4F1 100%);
+  background:                       /* pink glass: soft pinks with a touch of rose and blush */
+    radial-gradient(900px 520px at 88% 4%, #F6A9D6 0%, transparent 62%),
+    radial-gradient(700px 520px at 6% 30%, #F9C4E4 0%, transparent 60%),
+    radial-gradient(800px 600px at 70% 100%, #F3B3D8 0%, transparent 60%),
+    radial-gradient(600px 400px at 20% 95%, #FBD3EA 0%, transparent 65%),
+    linear-gradient(180deg, #F9D6EC 0%, #F8DDEF 55%, #FBE4F2 100%);
   background-attachment: fixed;
   min-height: 100vh;
 }

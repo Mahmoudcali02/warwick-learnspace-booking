@@ -16,7 +16,8 @@
       </select>
     </label>
     <div class="datecheck">
-      <label>Date <input type="date" name="date" value="{{ day }}" required></label>
+      {% if from_chat %}<input type="hidden" name="from_chat" value="1">{% endif %}
+    <label>Date <input type="date" name="date" value="{{ day }}" required></label>
       <button class="btn ghost" type="submit" name="action" value="check" formnovalidate>Check availability</button>
     </div>
     <label>Reason for booking

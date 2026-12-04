@@ -141,3 +141,13 @@ CREATE TABLE IF NOT EXISTS study_friends (
     added_at    TEXT NOT NULL,
     PRIMARY KEY (user_id, friend_uid)
 );
+
+-- Sentences typed into Ask LearnSpace that ended in a booking. The model learns from them, so the way
+-- people really talk about a space (for example "the comfy one by the window") teaches it that space.
+-- Only the sentence and the space are kept, never who typed it.
+CREATE TABLE IF NOT EXISTS chat_examples (
+    example_id  INTEGER PRIMARY KEY,
+    text        TEXT NOT NULL,
+    resource_id INTEGER NOT NULL REFERENCES resources(resource_id),
+    created_at  TEXT NOT NULL
+);

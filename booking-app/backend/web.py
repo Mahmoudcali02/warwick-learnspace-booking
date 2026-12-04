@@ -5,10 +5,11 @@ from functools import wraps
 
 from flask import abort, current_app, g, redirect, render_template, request, session, url_for
 
+from .assistant import load_criteria
 from .database import Database
 from .mail import smtp_mailer
 from .repositories import (AuditRepository, BookingRepository, ResourceRepository, UserRepository)
-from .services import BookingService, RetentionService
+from .services import BOOKER_ROLES, BookingService, RetentionService
 
 
 def get_db() -> Database:
@@ -92,6 +93,20 @@ def init_app(app) -> None:
         """Any slot held for the signed in person shows at the top of every page until they answer."""
         user = current_user() if request.endpoint and request.endpoint != "static" else None
         return {"open_offers": get_service().my_offers(user) if user else []}
+
+    @app.context_processor
+    def floating_chat():
+        """Ask LearnSpace on every page: the conversation so far and the rooms for the latest request.
+        The rooms are worked out again on each page, so they are never out of date."""
+        user = current_user() if request.endpoint and request.endpoint != "static" else None
+        if not user or user.role not in BOOKER_ROLES:
+            return {"chat_on": False}
+        chat = session.get("ask") or {"turns": [], "criteria": {}}
+        answer = None
+        if chat["turns"] and chat["criteria"].get("start"):
+            answer = get_service().ask(user, "", load_criteria(chat["criteria"]))
+        here = request.full_path if request.query_string else request.path
+        return {"chat_on": True, "chat_turns": chat["turns"], "chat_answer": answer, "chat_back": here}
 
     @app.before_request
     def check_csrf():

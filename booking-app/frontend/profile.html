@@ -24,10 +24,11 @@
     <h2 id="study-h">Your study</h2>
     {% if study.hours_month %}
     <p class="study-line">You studied <strong>{{ '%g'|format(study.hours_month) }} hour{{ 's' if study.hours_month != 1 }}</strong> in {{ study.month_name }}{% if study.usually %}, mostly on <strong>{{ study.usually }}</strong>{% endif %}.</p>
-    {% elif study.hours_total %}
-    <p class="study-line">No study hours yet in {{ study.month_name }}. Your usual time is {{ study.usually }}.</p>
     {% else %}
-    <p class="study-line">No study hours yet. Book a space and scan the QR code on the door when you arrive.</p>
+    <p class="study-line">No checked in hours yet in {{ study.month_name }}.{% if study.usually %} Your usual time is <strong>{{ study.usually }}</strong>.{% endif %}</p>
+    {% endif %}
+    {% if study.booked_hours_month > study.hours_month %}
+    <p class="study-booked">{{ '%g'|format(study.booked_hours_month) }} hour{{ 's' if study.booked_hours_month != 1 }} booked in {{ study.month_name }}, {{ '%g'|format(study.hours_month) }} checked in so far. Scan the QR code on the door when you arrive, and those hours count towards your streak and the friends board.</p>
     {% endif %}
     <div class="study-stats">
       <div class="streak" aria-label="{{ study.streak_weeks }} week streak"><span class="flame" aria-hidden="true">🔥</span><strong>{{ study.streak_weeks }}</strong><span>week streak</span></div>

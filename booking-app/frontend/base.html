@@ -100,5 +100,6 @@
   {% endfor %}
   {% block content %}{% endblock %}
 </main>
+{% if chat_on %}{% include '_chat.html' %}{% endif %}
 </body>
 </html>
