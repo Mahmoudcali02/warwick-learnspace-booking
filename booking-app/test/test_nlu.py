@@ -8,6 +8,7 @@ from datetime import datetime
 import pytest
 
 from backend.nlu import build_model
+from backend.services import BookingError
 from backend.repositories import ReferenceRepository
 
 from .conftest import at, make
@@ -126,3 +127,60 @@ def test_the_model_builds_quickly(world):
     started = datetime.now()
     build_model(world["service"].resources.all(), world["service"].rules, [])
     assert (datetime.now() - started).total_seconds() < 5
+
+
+# booking straight from the chat, always with a confirm step
+def search_then(world, follow_up, first_text="study room for 2 wednesday 14:00 to 15:00"):
+    first = ask(world, first_text)
+    return first, ask(world, follow_up, previous=first["criteria"])
+
+
+def test_book_the_first_one_asks_to_confirm_first(world):
+    first, answer = search_then(world, "book the first one")
+    pending = answer["pending"]
+    assert answer["kind"] == "confirm" and pending["resource_id"] == first["results"][0]["resource"].resource_id
+    assert pending["start"] == at("14:00") and pending["end"] == at("15:00")
+    assert answer["reply"].startswith("Book Study Room 2.06, Wed 25 Nov, 14:00 to 15:00")
+    assert world["service"].list_for(world["get"]("student")) == []                 # nothing booked yet
+
+
+def test_book_a_room_from_the_list_by_its_number(world):
+    _, answer = search_then(world, "book 2.04")
+    assert answer["kind"] == "confirm" and answer["pending"]["resource_id"] == world["ids"]["room"]
+
+
+def test_book_it_works_when_there_is_only_one_room(world):
+    first, answer = search_then(world, "yes book it", first_text="study room for 5 wednesday 14:00 to 15:00")
+    assert answer["kind"] == "confirm" and answer["pending"]["resource_id"] == world["ids"]["room"]
+
+
+def test_it_asks_which_one_when_it_cannot_tell(world):
+    _, answer = search_then(world, "book it")
+    assert answer["kind"] == "rooms" and "Which one" in answer["reply"] and len(answer["results"]) == 2
+
+
+def test_confirming_books_it_through_the_normal_rules(world):
+    _, answer = search_then(world, "book the first one")
+    booking = world["service"].book_from_chat(world["get"]("student"), answer["pending"], "study room for 2")
+    assert (booking.status, booking.resource_name, booking.start_at) == ("Confirmed", "Study Room 2.06", at("14:00"))
+    assert booking.notes == "Booked with Ask LearnSpace."
+    assert world["service"].assistant_model().report["learned_from_chats"] == 1      # and it learned from it
+
+
+def test_a_slot_taken_before_confirming_is_refused(world):
+    _, answer = search_then(world, "book the first one")
+    world["service"].create(world["get"]("student2"), make(world, who="student2", what="room2", start="14:00",
+                                                           end="15:00"))
+    with pytest.raises(BookingError):
+        world["service"].book_from_chat(world["get"]("student"), answer["pending"], "study room for 2")
+
+
+def test_an_unknown_room_is_said_plainly(world):
+    first, answer = search_then(world, "book room 4 for washington")
+    assert answer["kind"] == "unknown" and "room 4" in answer["reply"]
+    assert answer["criteria"] == first["criteria"]                                    # the search is kept
+
+
+def test_book_with_nothing_searched_yet_asks_what_you_need(world):
+    answer = ask(world, "book it")
+    assert answer["kind"] == "rooms" and "What would you like to book" in answer["reply"]

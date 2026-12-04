@@ -642,3 +642,34 @@ def test_you_cannot_download_someone_elses_booking(client):
     mine = set(re.findall(r'href="/bookings/(\d+)/calendar.ics"', client.get("/bookings").get_data(as_text=True)))
     other = next(b for b in everyone if b not in mine)
     assert client.get(f"/bookings/{other}/calendar.ics").status_code in (403, 404)
+
+
+def test_booking_straight_from_the_chat_with_a_confirm_button(client):
+    login(client, "u2100001")
+    chat(client, f"quiet room for 4 on {DEMO_DAY} 2 to 4")
+    chat(client, "book the first one")
+    page = client.get("/bookings").get_data(as_text=True)
+    assert 'action="/ask/confirm"' in page and "Confirm booking" in page
+    response = client.post("/ask/confirm", data={"back": "/bookings", "csrf_token": token(client, "/bookings")})
+    assert response.headers["Location"].endswith("/bookings#ask-chat")
+    page = client.get("/bookings").get_data(as_text=True)
+    assert re.search(r"Booked #\d+", page) and 'action="/ask/confirm"' not in page
+
+
+def test_saying_no_to_the_confirm_keeps_looking(client):
+    login(client, "u2100001")
+    chat(client, f"quiet room for 4 on {DEMO_DAY} 2 to 4")
+    chat(client, "book the first one")
+    client.post("/ask/cancel", data={"back": "/bookings", "csrf_token": token(client, "/bookings")})
+    page = client.get("/bookings").get_data(as_text=True)
+    assert 'action="/ask/confirm"' not in page and "Not booked" in page
+
+
+def test_booking_form_redraws_the_timeline_when_the_date_changes(client):
+    """One small local script, only on the booking form. Without it, Check availability does the same job."""
+    login(client, "u2100001")
+    page = client.get("/bookings/new?resource_id=1").get_data(as_text=True)
+    assert '<script src="/static/booking.js" defer></script>' in page
+    assert page.count("<script") == 1 and 'value="check"' in page                   # nothing inline, button kept
+    script = client.get("/static/booking.js").get_data(as_text=True)
+    assert 'name="date"' in script and 'name="resource_id"' in script and "requestSubmit" in script
