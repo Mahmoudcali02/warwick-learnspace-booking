@@ -541,3 +541,54 @@ def test_free_now_page(client):
     page = client.get("/free-now").get_data(as_text=True)
     assert "Free now" in page and "Free until" in page
     assert 'href="/free-now"' in client.get("/bookings").get_data(as_text=True)
+
+
+# Ask LearnSpace, study summary and calendar
+def test_ask_learnspace_answers_with_free_rooms_to_book(client):
+    login(client, "u2100001")
+    page = client.post("/ask", data={"message": f"quiet room for 4 on {DEMO_DAY} 2 to 4",
+                                     "csrf_token": token(client, "/ask")}, follow_redirects=True).get_data(as_text=True)
+    assert "quiet room for 4" in page and "free for 4" in page
+    assert re.search(r'href="/bookings/new\?resource_id=\d+&amp;date=' + DEMO_DAY + '&amp;start=14:00&amp;end=16:00', page)
+    page = client.post("/ask", data={"message": "what about 4 to 6?", "csrf_token": token(client, "/ask")},
+                       follow_redirects=True).get_data(as_text=True)
+    assert "16:00 to 18:00" in page and "what about 4 to 6?" in page                   # remembers the rest
+    page = client.post("/ask/clear", data={"csrf_token": token(client, "/ask")}, follow_redirects=True)
+    assert "what about 4 to 6?" not in page.get_data(as_text=True)
+
+
+def test_find_a_space_has_the_ask_box(client):
+    login(client, "u2100001")
+    assert 'action="/ask"' in client.get("/search").get_data(as_text=True)
+
+
+def test_profile_shows_the_study_summary_and_friends(client):
+    login(client, "u2100001")
+    page = client.get("/profile").get_data(as_text=True)
+    assert "Your study" in page and "week streak" in page and "Friends board" in page
+    page = client.post("/profile/friends", data={"university_id": "u19971960", "csrf_token": token(client, "/profile")},
+                       follow_redirects=True).get_data(as_text=True)
+    assert "once they add you back" in page and "u19971960" in page
+
+
+def test_add_a_booking_to_your_calendar(client):
+    login(client, "u2100001")
+    page = client.get("/bookings").get_data(as_text=True)
+    booking_id = re.search(r'href="/bookings/(\d+)/calendar.ics"', page).group(1)
+    response = client.get(f"/bookings/{booking_id}/calendar.ics")
+    text = response.get_data(as_text=True)
+    assert response.mimetype == "text/calendar" and "attachment" in response.headers["Content-Disposition"]
+    for part in ("BEGIN:VCALENDAR", "BEGIN:VEVENT", "DTSTART;TZID=Europe/London:", "SUMMARY:", "LOCATION:",
+                 f"UID:learnspace-booking-{booking_id}@", "END:VCALENDAR"):
+        assert part in text
+    assert "\r\n" in text                                                             # calendars expect CRLF
+
+
+def test_you_cannot_download_someone_elses_booking(client):
+    login(client, "admin01")
+    everyone = re.findall(r'href="/bookings/(\d+)/calendar.ics"', client.get("/bookings").get_data(as_text=True))
+    client.post("/logout", data={"csrf_token": token(client, "/bookings")})
+    login(client, "u23113952")
+    mine = set(re.findall(r'href="/bookings/(\d+)/calendar.ics"', client.get("/bookings").get_data(as_text=True)))
+    other = next(b for b in everyone if b not in mine)
+    assert client.get(f"/bookings/{other}/calendar.ics").status_code in (403, 404)
