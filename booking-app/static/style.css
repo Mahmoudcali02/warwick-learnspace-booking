@@ -74,7 +74,7 @@ input[type=checkbox] { width: 20px; height: 20px; }
 .tabs { display: flex; flex-wrap: wrap; gap: 6px; }
 .tabs a { display: inline-flex; align-items: center; min-height: 40px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--field); background: #fff; color: var(--ink); font-size: 13px; font-weight: 600; text-decoration: none; }
 .tabs a[aria-current=page] { background: var(--accent); color: #fff; border-color: var(--accent); }
-.tablewrap { overflow-x: auto; padding: 0; }
+.tablewrap { overflow-x: auto; padding: 0; position: relative; }
 table { width: 100%; border-collapse: collapse; font-size: 14px; min-width: 860px; }
 th { background: #F0F3F7; text-align: left; padding: 12px 14px; font-size: 12px; color: #3A4555; }
 td { padding: 10px 14px; border-top: 1px solid #E6EAF0; vertical-align: middle; }
@@ -94,4 +94,10 @@ td.actions form { display: inline; }
 .warn { color: #9A4A10; font-weight: 600; } .good { color: var(--ok-ink); font-weight: 600; }
 .login { max-width: 420px; margin: 60px auto; }
 .foot { font-size: 13px; color: var(--muted); display: flex; gap: 8px; align-items: center; margin: 0; }
-@media (max-width: 640px) { header.top { padding: 12px 16px; } main { padding: 20px 16px 40px; } form.two { grid-template-columns: 1fr; } .charts { grid-template-columns: 1fr; } }
+/* phones: nothing is wider than the screen. Wide tables scroll inside their card */
+main > *, .row > * { min-width: 0; }
+input, select, textarea { max-width: 100%; }
+img, svg { max-width: 100%; }
+.searchrow { display: flex; flex-wrap: wrap; gap: 8px; }
+.searchrow input { flex: 1 1 220px; min-width: 0; }
+@media (max-width: 640px) { header.top { padding: 12px 16px; } main { padding: 20px 16px 40px; } form.two { grid-template-columns: minmax(0, 1fr); } .charts { grid-template-columns: 1fr; } }
