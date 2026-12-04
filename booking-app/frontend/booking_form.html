@@ -54,7 +54,7 @@
     {% if timeline %}
     <div class="card">
       <h2>{{ resource.name }} on {{ day_label }}</h2>
-      <p class="foot" style="margin:0 0 8px">Changed the date or room? Press Check availability to update this timeline.</p>
+      <p class="foot" style="margin:0 0 8px">This timeline updates when you change the date or room.</p>
       <ol class="timeline">
         {% for t in timeline %}
         {% set kind = 'clash' if (t.mine and not t.free) else ('mine' if t.mine else ('free' if t.free else 'booked')) %}
@@ -75,4 +75,5 @@
     {% endif %}
   </aside>
 </div>
+<script src="{{ url_for('static', filename='booking.js') }}" defer></script>
 {% endblock %}

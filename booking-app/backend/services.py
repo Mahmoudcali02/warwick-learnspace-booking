@@ -2,6 +2,7 @@
 
 Routes call this layer and never touch SQL. Each rule is a small function so it can be tested alone.
 """
+import re
 from dataclasses import replace
 from datetime import datetime, timedelta
 from typing import Callable
@@ -663,6 +664,17 @@ class BookingService:
                   "kind": "rooms", "source": None}
         reading = self.assistant_model().read(text) if text else None
         has_slots = any(k in found for k in ("start", "day", "people"))
+        if found.get("room_ref") and not self._room_exists(found, reading):
+            answer.update(kind="unknown", reply=f"I could not find a space called {found['room_ref']}. Try its full "
+                          "name, like Study Room 2.04, or tell me what you need, like a quiet room for 4.")
+            return answer
+        asking = bool(reading) and reading["intent"][0] == "question" and reading["intent"][1] >= 0.55
+        if text and re.search(r"\b(book|reserve|grab|take)\b", text.lower()) and not has_slots and not asking:
+            if not (previous or {}).get("start"):
+                answer["reply"] = ("What would you like to book, and when? For example: "
+                                   "quiet room for 4 tomorrow 2 to 4.")
+                return answer
+            return self._pick(user, text, found, reading, previous, answer)
         if reading and not has_slots:
             intent, sure = reading["intent"]
             if intent == "chat" and sure >= 0.6 and "type_name" not in found:
@@ -724,6 +736,54 @@ class BookingService:
         else:
             answer["reply"] += " Try another day, or fewer details."
         return answer
+
+    def _room_exists(self, found: dict, reading) -> bool:
+        number = found["room_ref"].split()[-1]
+        if any(re.search(rf"(?<![\w.]){re.escape(number)}(?![\w.])", r.name.lower()) for r in self.resources.active()):
+            return True
+        return bool(reading and reading["resource"][0] != "none" and reading["resource"][1] >= 0.6)
+
+    ORDINALS = {"first": 0, "1st": 0, "top": 0, "second": 1, "2nd": 1, "third": 2, "3rd": 2, "fourth": 3,
+                "4th": 3, "fifth": 4, "5th": 4, "last": -1}
+
+    def _pick(self, user: User, text: str, found: dict, reading, previous: dict, answer: dict) -> dict:
+        """"Book the first one", "book 2.04", "yes book it": choose from the rooms just shown and ask to confirm.
+        Nothing is booked until the person presses Confirm booking."""
+        wanted = dict(previous)
+        start = datetime.combine(wanted.get("day") or self.clock().date(), wanted["start"])
+        end = datetime.combine(start.date(), wanted["end"])
+        shown = self._matching(user, wanted, start, end)
+        answer.update(start=start, end=end, results=shown)
+        lowered, choice = text.lower(), None
+        for word, index in self.ORDINALS.items():
+            if re.search(rf"\b{word}\b", lowered) and shown:
+                choice = shown[index] if -len(shown) <= index < len(shown) else None
+                break
+        if choice is None and found.get("room_code"):
+            choice = next((f for f in shown if found["room_code"] in f["resource"].name), None)
+        if choice is None and reading and reading["resource"][0] != "none" and reading["resource"][1] >= 0.5:
+            choice = next((f for f in shown if f["resource"].resource_id == reading["resource"][0]), None)
+        if choice is None and len(shown) == 1:
+            choice = shown[0]
+        if choice is None:
+            answer["reply"] = ("Which one? Say for example: book the first one, or book " +
+                               (shown[0]["resource"].name if shown else "Study Room 2.04") + ".") if shown else \
+                "Nothing is free for that search any more. Try another time."
+            return answer
+        room = choice["resource"]
+        reason = "Group project work" if (wanted.get("people") or 1) > 1 else "Individual study"
+        answer.update(kind="confirm", results=[], pending={"resource_id": room.resource_id, "start": start, "end": end,
+                                                          "reason": reason},
+                      reply=f"Book {room.name}, {start:%a %d %b}, {start:%H:%M} to {end:%H:%M}, for {reason.lower()}?")
+        return answer
+
+    def book_from_chat(self, user: User, pending: dict, asked: str) -> Booking:
+        """Confirm booking pressed in the chat. The same rules and clash check as the booking form."""
+        booking = Booking(None, user.user_id, pending["resource_id"], CONFIRMED, pending["reason"],
+                          pending["start"], pending["end"], "Booked with Ask LearnSpace.")
+        new_id = self.create(user, booking)
+        self.learn_from_chat(user, asked, pending["resource_id"])
+        return self.bookings.get(new_id)
 
     def _matching(self, user: User, wanted: dict, start: datetime, end: datetime) -> list:
         """Free rooms for the whole time that fit the request. The room asked for by name comes first,

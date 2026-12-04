@@ -170,6 +170,39 @@ def ask():
         answer = get_service().ask(current_user(), message, load_criteria(chat["criteria"]))
         chat["turns"] = (chat["turns"] + [["you", message], ["bot", answer["reply"]]])[-12:]
         chat["criteria"] = save_criteria(answer["criteria"])
+        chat["pending"] = save_criteria(answer["pending"]) if answer["kind"] == "confirm" else None
+        if answer["kind"] == "rooms" and answer["results"]:
+            chat["asked"] = message                  # the request that found the rooms, for the model to learn
+        session["ask"] = chat
+    return redirect(_back(request.form.get("back")) + "#ask-chat")
+
+
+@bp.route("/ask/confirm", methods=["POST"])
+@roles_required(*BOOKER_ROLES)
+def confirm_chat_booking():
+    """Confirm booking pressed in the chat. Goes through the same rules and clash check as the form."""
+    chat = session.get("ask") or {"turns": [], "criteria": {}}
+    if chat.get("pending"):
+        pending = load_criteria(chat["pending"])
+        try:
+            b = get_service().book_from_chat(current_user(), pending, chat.get("asked", ""))
+            reply = (f"Booked #{b.booking_id}: {b.resource_name}, {b.start_at:%a %d %b}, {b.start_at:%H:%M} to "
+                     f"{b.end_at:%H:%M}. It is in My bookings, where you can add it to your calendar.")
+        except (BookingError, PermissionDenied) as err:
+            reply = "I could not book that. " + " ".join(getattr(err, "messages", [str(err)]))
+        chat["turns"] = (chat["turns"] + [["bot", reply]])[-12:]
+        chat["pending"] = None
+        session["ask"] = chat
+    return redirect(_back(request.form.get("back")) + "#ask-chat")
+
+
+@bp.route("/ask/cancel", methods=["POST"])
+@roles_required(*BOOKER_ROLES)
+def cancel_chat_booking():
+    chat = session.get("ask") or {"turns": [], "criteria": {}}
+    if chat.get("pending"):
+        chat["turns"] = (chat["turns"] + [["bot", "Not booked. Tell me what else you need."]])[-12:]
+        chat["pending"] = None
         session["ask"] = chat
     return redirect(_back(request.form.get("back")) + "#ask-chat")
 

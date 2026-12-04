@@ -106,7 +106,12 @@ def init_app(app) -> None:
         if chat["turns"] and chat["criteria"].get("start"):
             answer = get_service().ask(user, "", load_criteria(chat["criteria"]))
         here = request.full_path if request.query_string else request.path
-        return {"chat_on": True, "chat_turns": chat["turns"], "chat_answer": answer, "chat_back": here}
+        pending = load_criteria(chat["pending"]) if chat.get("pending") else None
+        if pending:
+            pending["room"] = get_service().resources.get(pending["resource_id"])
+            answer = None                                   # the confirm card replaces the list of rooms
+        return {"chat_on": True, "chat_turns": chat["turns"], "chat_answer": answer, "chat_back": here,
+                "chat_pending": pending}
 
     @app.before_request
     def check_csrf():

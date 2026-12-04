@@ -130,6 +130,10 @@ def parse(text: str, today: date) -> dict:
     """Everything the sentence says, and nothing it does not. Missing parts are left out."""
     text = _words(text)
     found = {}
+    ref = re.search(r"\b(room|pod|space|lab|theatre)\s+([a-z]?\d+(?:\.\d+)?)\b"
+                    r"(?!\s*(?:people|persons|of us|students|ppl|seats|hours?|friends|mates))", text)
+    if ref:
+        found["room_ref"] = f"{ref.group(1)} {ref.group(2)}"           # checked against the real room list
     code = re.search(r"\b([a-z]{1,3}\s?)?(\d{1,2}\.\d{2})\b", text)
     if code:
         found["room_code"] = code.group(2)
@@ -249,6 +253,7 @@ def load_criteria(saved: dict) -> dict:
     if isinstance(loaded.get("day"), str):
         loaded["day"] = date.fromisoformat(loaded["day"])
     for key in ("start", "end"):
-        if isinstance(loaded.get(key), str):
-            loaded[key] = time.fromisoformat(loaded[key])
+        if isinstance(loaded.get(key), str):           # a time (10:00) or, for a pending booking, a date and time
+            text = loaded[key]
+            loaded[key] = datetime.fromisoformat(text) if "T" in text else time.fromisoformat(text)
     return loaded

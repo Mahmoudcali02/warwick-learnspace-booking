@@ -52,6 +52,10 @@ EXTRAS = ["", " tomorrow", " today at 2", " for 4 people", " on friday 10 to 12"
           " later today", " on 9 dec", " please", " asap", " for 6 of us"]
 FOLLOW_UPS = ["what about friday", "what about 2 to 4", "for 6 people instead", "and tomorrow", "how about monday",
               "any later", "for 3 people", "what about the afternoon", "earlier please", "make it 2 hours"]
+PICKS = ["book it", "yes book it", "book the first one", "book the second one", "book the third one", "book that",
+         "book this one", "reserve it", "book number 2", "grab the first one", "take the last one", "yes please book it",
+         "book the top one", "ill take it", "book that room", "yes book the first", "go ahead and book it",
+         "book the last one", "reserve the second", "book 2.04", "book g.12", "book the pod"]
 CHAT = ["hi", "hello", "hey", "thanks", "thank you", "cheers", "thanks a lot", "good morning", "who are you",
         "what can you do", "help", "hiya", "ok great", "perfect thanks", "bye", "you are great"]
 ROOM_QUESTIONS = ["is {r} step free", "how many people fit in {r}", "where is {r}", "how big is {r}",
@@ -227,7 +231,7 @@ def _examples(resources, learned: list, rng) -> list:
                 rows.append((rng.choice(OPENERS) + name + rng.choice(EXTRAS), "book", r.type_name, r.resource_id))
             for template in rng.sample(ROOM_QUESTIONS, 3):
                 rows.append((template.format(r=name), "question", r.type_name, r.resource_id))
-    for text in FOLLOW_UPS:
+    for text in FOLLOW_UPS + PICKS:
         rows += [(text, "book", "none", "none")] * 3
     for text in CHAT:
         rows += [(text, "chat", "none", "none")] * 3

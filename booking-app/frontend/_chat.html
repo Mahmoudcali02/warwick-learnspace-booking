@@ -33,7 +33,23 @@
     <div class="bubble {{ who }}"><p>{{ text }}</p></div>
     {% endfor %}
     {% set a = chat_answer %}
-    {% if a and a.results %}
+    {% if chat_pending %}
+    <article class="answer confirm">
+      <div><strong>{{ chat_pending.room.name }}</strong><br><small>{{ chat_pending.start.strftime('%a %d %b') }}, {{ chat_pending.start.strftime('%H:%M') }} to {{ chat_pending.end.strftime('%H:%M') }} · {{ chat_pending.reason }}</small></div>
+      <div class="confirm-actions">
+        <form method="post" action="{{ url_for('main.confirm_chat_booking') }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <input type="hidden" name="back" value="{{ chat_back }}">
+          <button class="btn small" type="submit">Confirm booking</button>
+        </form>
+        <form method="post" action="{{ url_for('main.cancel_chat_booking') }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <input type="hidden" name="back" value="{{ chat_back }}">
+          <button class="btn ghost small" type="submit">Cancel</button>
+        </form>
+      </div>
+    </article>
+    {% elif a and a.results %}
     <div class="answers" aria-label="Free spaces">
       {% for f in a.results %}
       <article class="answer">
@@ -64,5 +80,5 @@
            placeholder="{{ 'What about Friday? Or: for 6 people' if chat_turns else 'e.g. quiet room for 4 tomorrow 2 to 4' }}">
     <button class="btn" type="submit">Send</button>
   </form>
-  <p class="chat-note">Only searches. Nothing is booked until you press Book and confirm.</p>
+  <p class="chat-note">Nothing is booked until you press Confirm booking.</p>
 </section>
