@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}{{ 'Edit ' ~ resource.name if resource else 'Add a resource' }} · LearnSpace{% endblock %}
+{% block title %}{{ 'Edit ' ~ resource.name if resource else 'Add a resource' }} · Washington Space{% endblock %}
 {% block content %}
 <a href="{{ url_for('main.admin_resources') }}" style="font-weight:600;text-decoration:none">← Back to resources</a>
 <h1>{{ 'Edit ' ~ resource.name if resource else 'Add a resource' }}</h1>

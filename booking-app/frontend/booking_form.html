@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% set editing = booking is not none %}
 {% set action = url_for('main.edit_booking', booking_id=booking.booking_id) if editing else url_for('main.new_booking') %}
-{% block title %}{{ 'Edit booking' if editing else 'New booking' }} · LearnSpace{% endblock %}
+{% block title %}{{ 'Edit booking' if editing else 'New booking' }} · Washington Space{% endblock %}
 {% block content %}
 <a href="{{ url_for('main.bookings') if editing else url_for('main.search') }}" style="font-weight:600;text-decoration:none">← Back</a>
 <h1>{% if editing %}Edit booking #{{ booking.booking_id }}{% elif resource %}Book {{ resource.name }}{% else %}New booking{% endif %}</h1>

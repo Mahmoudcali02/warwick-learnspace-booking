@@ -152,7 +152,7 @@ dl.details dd { margin: 0; overflow-wrap: anywhere; font-weight: 600; }
   body, main, .poster { background: #fff !important; box-shadow: none !important; border: 0 !important; }
 }
 
-/* Ask LearnSpace */
+/* Ask Washington Space */
 .chat { display: flex; flex-direction: column; gap: 12px; }
 .bubble { max-width: 85%; padding: 12px 16px; border-radius: 18px; overflow-wrap: anywhere; }
 .bubble p { margin: 0; }
@@ -191,8 +191,19 @@ dl.details dd { margin: 0; overflow-wrap: anywhere; font-weight: 600; }
 .answer .why { display: inline-block; margin-top: 4px; font-size: 11.5px; font-weight: 600; color: #8A3BA3;
                background: #F5E6FA; padding: 2px 8px; border-radius: 999px; }
 @media (max-width: 640px) {
-  .chat-fab { right: 16px; bottom: 16px; }
-  .chat-panel { right: 0; bottom: 0; width: 100%; max-height: none; height: 100%; border-radius: 0; }
+  .chat-fab { right: 16px; bottom: 16px; width: 54px; height: 54px; }
+  /* phones: a sheet from the bottom, the page stays visible above it */
+  .chat-panel { left: 8px; right: 8px; bottom: 80px; width: auto; height: auto; max-height: min(70vh, 560px);
+                border-radius: 20px; }
+  .chat-body { padding: 12px; }
+  .chat-panel .chatbox input { font-size: 16px; }          /* 16px stops iPhone zooming in when typing */
+}
+@media (max-width: 400px) {                                  /* small phones: one line header */
+  .chat-head small { display: none; }
+  .chat-head strong { font-size: 15px; }
+}
+@media (max-width: 640px) and (max-height: 560px) {         /* phone on its side: use the height there is */
+  .chat-panel { max-height: calc(100vh - 96px); }
 }
 @media print { .chat-fab, .chat-panel { display: none !important; } }
 

@@ -547,7 +547,7 @@ class BookingService:
                 f"Good news. {entry['resource_name']}, {when}, came free and is free for you.\n"
                 f"We are holding it for you until {expires:%H:%M}. After that it goes to the next person waiting.\n\n"
                 f"Do you still want it? Accept or say no thanks here:\n{link}\n\n"
-                "You will also see this offer at the top of the page next time you open LearnSpace.\n\nLearnSpace")
+                "You will also see this offer at the top of the page next time you open Washington Space.\n\nWashington Space")
         email_id = self.outbox.add(person.email, subject, body, now)
         if self.mailer:
             try:
@@ -638,9 +638,9 @@ class BookingService:
             taken[b.resource_id].append(b)
         return taken
 
-    # Ask LearnSpace
+    # Ask Washington Space
     def assistant_model(self):
-        """The model trained on this LearnSpace's rooms, rules and learned chats. Retrains when they change."""
+        """The model trained on this Washington Space's rooms, rules and learned chats. Retrains when they change."""
         from .nlu import get_model
         return get_model(self.resources.all(), self.rules, self.examples.all())
 
@@ -780,7 +780,7 @@ class BookingService:
     def book_from_chat(self, user: User, pending: dict, asked: str) -> Booking:
         """Confirm booking pressed in the chat. The same rules and clash check as the booking form."""
         booking = Booking(None, user.user_id, pending["resource_id"], CONFIRMED, pending["reason"],
-                          pending["start"], pending["end"], "Booked with Ask LearnSpace.")
+                          pending["start"], pending["end"], "Booked with Ask Washington Space.")
         new_id = self.create(user, booking)
         self.learn_from_chat(user, asked, pending["resource_id"])
         return self.bookings.get(new_id)

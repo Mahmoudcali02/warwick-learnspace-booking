@@ -18,7 +18,7 @@ def smtp_mailer():
         return None
     port = int(os.environ.get("BOOKING_SMTP_PORT", "587"))
     user, password = os.environ.get("BOOKING_SMTP_USER"), os.environ.get("BOOKING_SMTP_PASSWORD")
-    sender = os.environ.get("BOOKING_MAIL_FROM", user or "learnspace@localhost")
+    sender = os.environ.get("BOOKING_MAIL_FROM", user or "washingtonspace@localhost")
 
     def send(to_address: str, subject: str, body: str) -> None:
         message = EmailMessage()

@@ -1,9 +1,9 @@
 {% extends "base.html" %}
-{% block title %}Sign in · LearnSpace{% endblock %}
+{% block title %}Sign in · Washington Space{% endblock %}
 {% block content %}
 <div class="login-wrap">
   <section class="login-art pink" aria-hidden="true">
-    <p class="eyebrow">LearnSpace</p>
+    <p class="eyebrow">Washington Space</p>
     <p class="login-big">Book study rooms, labs and equipment in seconds.</p>
     <div class="dots login-dots">
       {% for i in range(35) %}<i class="{{ 'on' if i in [3, 8, 9, 12, 16, 17, 18, 22, 24, 29, 31] }}"></i>{% endfor %}
@@ -28,7 +28,7 @@
       <code>admin01</code> administrator. All data is synthetic.
     </div>
     {% else %}
-    <p class="lead">LearnSpace uses Warwick single sign on. Your password is checked by the university, never by this app.</p>
+    <p class="lead">Washington Space uses Warwick single sign on. Your password is checked by the university, never by this app.</p>
     <a class="btn" style="margin-top:20px" href="{{ strategy.sign_on_url }}">Sign in with your Warwick account</a>
     {% endif %}
   </div>

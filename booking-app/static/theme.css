@@ -1,4 +1,4 @@
-/* LearnSpace theme: soft glassy dashboard look, used on every page for every role. Loaded after style.css.
+/* Washington Space theme: soft glassy dashboard look, used on every page for every role. Loaded after style.css.
    Text colours keep WCAG AA contrast on white, the pink card and the page background. */
 body.soft {
   --bg: #FBE4F2; --card: #FFFFFF; --ink: #16181D; --muted: #5E6472; --line: #E6E9F0; --field: #E3E7EF;
@@ -32,6 +32,7 @@ body.soft header.top { background: rgba(255,255,255,.35); backdrop-filter: blur(
   color: var(--ink); border-bottom: 1px solid rgba(255,255,255,.8); padding: 12px 32px; position: sticky; top: 0; z-index: 5; }
 body.soft .brand { color: var(--ink); font-weight: 600; font-size: 17px; letter-spacing: -.01em; }
 body.soft .logo { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center;
+  color: #fff; font-weight: 800; font-size: 13px; letter-spacing: .02em;
   background: linear-gradient(135deg, #E85BC6, #B13BC9); box-shadow: 0 6px 14px -6px rgba(185, 59, 201, .7); }
 body.soft nav.main { gap: 22px; }
 body.soft nav.main a { color: var(--muted); padding: 8px 0; border-radius: 0; font-weight: 500; border-bottom: 2px solid transparent; }
