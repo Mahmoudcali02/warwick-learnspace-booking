@@ -360,3 +360,65 @@ def test_pages_are_python_html_and_css_only(client):
         assert "<script" not in page
     assert 'title="Week ' in pages[3]                       # analytics bars still label themselves on hover
 
+
+
+# phones: no page may be wider than the screen
+def test_pages_fit_a_phone_screen(client):
+    css = client.get("/static/style.css").get_data(as_text=True)
+    assert "main > *, .row > * { min-width: 0; }" in css              # wide tables scroll inside their card, not the page
+    assert "max-width: 100%" in css                          # form fields never spill out of their card
+    login(client, "u2100001")
+    page = client.get("/bookings").get_data(as_text=True)
+    assert 'class="searchrow"' in page and "min-width:240px" not in page
+    client.post("/logout", data={"csrf_token": token(client, "/bookings")})
+    login(client, "admin01")
+    assert 'class="card searchrow"' in client.get("/admin/people").get_data(as_text=True)
+
+
+# waitlist: the live demo with two students
+def test_waitlist_demo_flow(client):
+    """Student A hits the clash and joins the waitlist. The owner cancels. A now holds the room."""
+    login(client, "u2100001")
+    form = {"resource_id": "1", "date": DEMO_DAY, "start": "10:00", "end": "11:00",
+            "reason": "Group project work", "notes": "", "csrf_token": token(client, "/bookings/new?resource_id=1")}
+    page = client.post("/bookings/new", data=form).get_data(as_text=True)
+    assert "Booking clash" in page and "Join the waitlist" in page
+    page = client.post("/waitlist", data=form, follow_redirects=True).get_data(as_text=True)
+    assert "You are number 1 on the waitlist" in page and "Waiting for a space" in page
+
+    client.post("/logout", data={"csrf_token": token(client, "/bookings")})
+    login(client, "admin01")
+    db = Database(client.application.config["BOOKING_SETTINGS"].database)
+    owner_booking = db.one("SELECT booking_id FROM bookings WHERE resource_id = 1 AND start_at = ?",
+                         (f"{DEMO_DAY} 10:00",))[0]
+    db.close()
+    page = client.post(f"/bookings/{owner_booking}/cancel", data={"csrf_token": token(client, "/bookings")},
+                       follow_redirects=True).get_data(as_text=True)
+    assert "given to the first person on the waitlist" in page and 'class="toast success"' in page
+
+    client.post("/logout", data={"csrf_token": token(client, "/bookings")})
+    login(client, "u2100001")
+    page = client.get("/bookings").get_data(as_text=True)
+    assert "From the waitlist" in page and "Waiting for a space" not in page
+    assert 'class="toast waitlist"' in page and "came free and is now yours" in page
+    assert "came free and is now yours" not in client.get("/bookings").get_data(as_text=True)   # told once
+
+
+def test_student_leaves_the_waitlist_from_my_bookings(client):
+    login(client, "u2100001")
+    form = {"resource_id": "1", "date": DEMO_DAY, "start": "10:00", "end": "11:00",
+            "reason": "Group project work", "notes": "", "csrf_token": token(client, "/bookings/new?resource_id=1")}
+    client.post("/waitlist", data=form)
+    page = client.get("/bookings").get_data(as_text=True)
+    entry = re.search(r'action="/waitlist/(\d+)/leave"', page).group(1)
+    page = client.post(f"/waitlist/{entry}/leave", data={"csrf_token": token(client, "/bookings")},
+                       follow_redirects=True).get_data(as_text=True)
+    assert "You left the waitlist." in page and "Waiting for a space" not in page
+
+
+def test_messages_show_as_toasts_that_can_be_closed_without_javascript(client):
+    login(client, "u2100001")
+    form = {"resource_id": "1", "date": DEMO_DAY, "start": "10:00", "end": "11:00",
+            "reason": "Group project work", "notes": "", "csrf_token": token(client, "/bookings/new?resource_id=1")}
+    page = client.post("/waitlist", data=form, follow_redirects=True).get_data(as_text=True)
+    assert 'class="toast success"' in page and 'class="toast-close"' in page and "<script" not in page
