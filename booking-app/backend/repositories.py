@@ -239,7 +239,7 @@ class BookingRepository:
         row = self.db.one(_BOOKING_SELECT + " WHERE b.booking_id = ?", (booking_id,))
         return _row_to_booking(row) if row else None
 
-    def search(self, status=None, text="", user_id=None, start=None, end=None) -> list:
+    def search(self, status=None, text="", user_id=None, start=None, end=None, oldest_first=False) -> list:
         """Build the WHERE clause from fixed pieces. User input only ever goes in as a ? value."""
         where, params = [], []
         if status:
@@ -259,7 +259,8 @@ class BookingRepository:
             where.append("b.start_at < ?")
             params.append(to_text(end))
         sql = _BOOKING_SELECT + (" WHERE " + " AND ".join(where) if where else "")
-        return [_row_to_booking(r) for r in self.db.query(sql + " ORDER BY b.start_at DESC", params)]
+        order = " ORDER BY b.start_at" + ("" if oldest_first else " DESC")      # fixed text, never user input
+        return [_row_to_booking(r) for r in self.db.query(sql + order, params)]
 
     def update(self, booking: Booking, now: datetime) -> None:
         with self.db.transaction():

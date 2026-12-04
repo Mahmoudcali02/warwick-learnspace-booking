@@ -233,9 +233,9 @@ class BookingService:
         return self.term is None or self.term[0] <= moment.date() <= self.term[1]
 
     # reading
-    def list_for(self, actor: User, status=None, text="") -> list:
+    def list_for(self, actor: User, status=None, text="", oldest_first=False) -> list:
         owner = None if can_view_all(actor) else actor.user_id
-        return self.bookings.search(status=status, text=text, user_id=owner)
+        return self.bookings.search(status=status, text=text, user_id=owner, oldest_first=oldest_first)
 
     def get_for(self, actor: User, booking_id: int) -> Booking:
         booking = self.bookings.get(booking_id)

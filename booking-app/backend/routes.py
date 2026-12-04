@@ -190,8 +190,9 @@ def bookings():
     user = current_user()
     status = request.args.get("status") if request.args.get("status") in STATUSES else None
     text = request.args.get("q", "")[:60]
+    sort = "asc" if request.args.get("sort") == "asc" else "desc"      # anything else means latest first
     service = get_service()
-    everything = service.list_for(user, status=status, text=text)
+    everything = service.list_for(user, status=status, text=text, oldest_first=sort == "asc")
     pages = max(1, -(-len(everything) // PER_PAGE))                     # round up
     page = min(max(request.args.get("page", 1, type=int), 1), pages)
     rows = everything[(page - 1) * PER_PAGE: page * PER_PAGE]           # the browser only draws 50 rows
@@ -200,7 +201,7 @@ def bookings():
     can_tap = {b.booking_id for b in rows if service.can_check_in_now(user, b)}
     flagged = service.flagged_users() if user.role == ADMIN else []
     retention_due = len(get_retention().due()) if user.role == ADMIN else 0
-    return render_template("bookings.html", rows=rows, status=status, q=text, counts=counts, statuses=STATUSES,
+    return render_template("bookings.html", rows=rows, status=status, q=text, sort=sort, counts=counts, statuses=STATUSES,
                            waitlist=service.my_waitlist(user),
                            can_tap=can_tap, flagged=flagged, my_no_shows=service.no_show_count(user.user_id),
                            flag_limit=service.rules.no_show_flag_limit, retention_due=retention_due,
