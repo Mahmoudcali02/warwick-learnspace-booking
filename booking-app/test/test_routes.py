@@ -476,3 +476,21 @@ def test_download_my_data_holds_only_my_own_records(client):
     mine = client.get("/bookings").get_data(as_text=True).count("/edit")
     assert len(text.split("Booking,Resource,Start,End,Reason,Status,Notes")[1].strip().splitlines()) == mine
     assert "u19971960" not in text
+
+
+# sorting my bookings by date
+def test_bookings_can_be_sorted_earliest_or_latest_first(client):
+    login(client, "u2100001")
+    ids = lambda page: re.findall(r'<td style="color:#4A5566">#(\d+)</td>', page)
+    latest = ids(client.get("/bookings").get_data(as_text=True))
+    earliest_page = client.get("/bookings?sort=asc").get_data(as_text=True)
+    assert len(latest) > 2 and ids(earliest_page) == latest[::-1]
+    assert 'sort=asc' in earliest_page.split('aria-label="Filter by status"')[1].split("</nav>")[0]   # tabs keep it
+    assert '<option value="asc" selected>Earliest first</option>' in earliest_page
+
+
+def test_unknown_sort_falls_back_to_latest_first(client):
+    login(client, "u2100001")
+    ids = lambda page: re.findall(r'<td style="color:#4A5566">#(\d+)</td>', page)
+    assert ids(client.get("/bookings?sort=sideways").get_data(as_text=True)) == \
+           ids(client.get("/bookings").get_data(as_text=True))
