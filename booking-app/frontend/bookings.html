@@ -42,16 +42,21 @@
 
 <div class="card spread" style="align-items:center">
   <nav class="tabs" aria-label="Filter by status">
-    <a href="{{ url_for('main.bookings', q=q) }}" {% if not status %}aria-current="page"{% endif %}>All ({{ counts.values()|sum }})</a>
+    <a href="{{ url_for('main.bookings', q=q, sort=sort) }}" {% if not status %}aria-current="page"{% endif %}>All ({{ counts.values()|sum }})</a>
     {% for s in statuses %}
-    <a href="{{ url_for('main.bookings', status=s, q=q) }}" {% if s == status %}aria-current="page"{% endif %}>{{ s }} ({{ counts.get(s, 0) }})</a>
+    <a href="{{ url_for('main.bookings', status=s, q=q, sort=sort) }}" {% if s == status %}aria-current="page"{% endif %}>{{ s }} ({{ counts.get(s, 0) }})</a>
     {% endfor %}
   </nav>
   <form class="searchrow" method="get" role="search">
     {% if status %}<input type="hidden" name="status" value="{{ status }}">{% endif %}
     <label class="sr-only" for="q">Search bookings</label>
     <input id="q" type="search" name="q" value="{{ q }}" placeholder="Resource, course or student ID">
-    <button class="btn ghost" type="submit">Search</button>
+    <label class="sr-only" for="sort">Sort by date</label>
+    <select id="sort" name="sort">
+      <option value="desc" {% if sort == 'desc' %}selected{% endif %}>Latest first</option>
+      <option value="asc" {% if sort == 'asc' %}selected{% endif %}>Earliest first</option>
+    </select>
+    <button class="btn ghost" type="submit">Apply</button>
   </form>
 </div>
 
@@ -97,6 +102,9 @@
               <button class="btn small" type="submit">Tap card<span class="sr-only"> to check in to booking {{ b.booking_id }}</span></button>
             </form>
           {% endif %}
+          {% if b.status == 'Confirmed' %}
+            <a class="btn ghost small" href="{{ url_for('main.booking_calendar', booking_id=b.booking_id) }}" title="Add to Google, Outlook or Apple calendar">Add to calendar<span class="sr-only"> booking {{ b.booking_id }}</span></a>
+          {% endif %}
           {% if perm.can_change(user, b) %}
             <a class="btn ghost small" href="{{ url_for('main.edit_booking', booking_id=b.booking_id) }}">Edit<span class="sr-only"> booking {{ b.booking_id }}</span></a>
             {% if b.status == 'Confirmed' %}
@@ -122,9 +130,9 @@
   <p class="foot">Showing {{ first }} to {{ first + rows|length - 1 }} of {{ '{:,}'.format(total) }}</p>
   {% if pages > 1 %}
   <div style="display:flex;gap:8px">
-    {% if page_no > 1 %}<a class="btn ghost small" href="{{ url_for('main.bookings', status=status, q=q, page=page_no - 1) }}">Previous</a>{% endif %}
+    {% if page_no > 1 %}<a class="btn ghost small" href="{{ url_for('main.bookings', status=status, q=q, sort=sort, page=page_no - 1) }}">Previous</a>{% endif %}
     <span class="foot">Page {{ page_no }} of {{ pages }}</span>
-    {% if page_no < pages %}<a class="btn ghost small" href="{{ url_for('main.bookings', status=status, q=q, page=page_no + 1) }}">Next</a>{% endif %}
+    {% if page_no < pages %}<a class="btn ghost small" href="{{ url_for('main.bookings', status=status, q=q, sort=sort, page=page_no + 1) }}">Next</a>{% endif %}
   </div>
   {% endif %}
 </nav>

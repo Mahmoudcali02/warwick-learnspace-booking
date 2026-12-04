@@ -19,6 +19,70 @@
   <div class="card kpi"><p class="l">Missed bookings</p><p class="v">{{ summary.no_shows }}</p><p class="n">Flagged for review after {{ summary.flag_limit }}</p></div>
 </section>
 
+<div class="row study-row">
+  <section class="card grow study" aria-labelledby="study-h">
+    <h2 id="study-h">Your study</h2>
+    {% if study.hours_month %}
+    <p class="study-line">You studied <strong>{{ '%g'|format(study.hours_month) }} hour{{ 's' if study.hours_month != 1 }}</strong> in {{ study.month_name }}{% if study.usually %}, mostly on <strong>{{ study.usually }}</strong>{% endif %}.</p>
+    {% else %}
+    <p class="study-line">No checked in hours yet in {{ study.month_name }}.{% if study.usually %} Your usual time is <strong>{{ study.usually }}</strong>.{% endif %}</p>
+    {% endif %}
+    {% if study.booked_hours_month > study.hours_month %}
+    <p class="study-booked">{{ '%g'|format(study.booked_hours_month) }} hour{{ 's' if study.booked_hours_month != 1 }} booked in {{ study.month_name }}, {{ '%g'|format(study.hours_month) }} checked in so far. Scan the QR code on the door when you arrive, and those hours count towards your streak and the friends board.</p>
+    {% endif %}
+    <div class="study-stats">
+      <div class="streak" aria-label="{{ study.streak_weeks }} week streak"><span class="flame" aria-hidden="true">🔥</span><strong>{{ study.streak_weeks }}</strong><span>week streak</span></div>
+      <div><strong>{{ '%g'|format(study.hours_last_month) }}</strong><span>hours last month</span></div>
+      <div><strong>{{ study.best_streak }}</strong><span>best streak</span></div>
+      <div><strong>{{ study.favourite_room or 'None yet' }}</strong><span>favourite space</span></div>
+    </div>
+    <p class="foot" style="margin:12px 0 0">Hours count when you check in by scanning the QR code in the room. A week with at least one session keeps your streak going.</p>
+  </section>
+
+  <aside class="side">
+    <section class="card" id="friends" aria-labelledby="friends-h">
+      <h2 id="friends-h">Friends board</h2>
+      <p class="foot" style="margin:0 0 10px">Hours studied this month. Friends appear once you have both added each other.</p>
+      <ol class="board">
+        {% for row in friends.board %}
+        <li class="{{ 'me' if row.is_me }}">
+          <span class="rank">{{ loop.index }}</span>
+          <span class="who">{{ 'You' if row.is_me else row.name }}</span>
+          <span class="hrs">{{ '%g'|format(row.hours_month) }} h{% if row.streak_weeks %} · 🔥{{ row.streak_weeks }}{% endif %}</span>
+          {% if not row.is_me %}
+          <form method="post" action="{{ url_for('main.remove_friend') }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="university_id" value="{{ row.university_id }}">
+            <button class="linkbtn" type="submit" title="Remove">&times;<span class="sr-only"> remove {{ row.name }}</span></button>
+          </form>
+          {% endif %}
+        </li>
+        {% endfor %}
+      </ol>
+      {% if friends.waiting %}
+      <p class="foot" style="margin:10px 0 4px">Waiting for them to add you back:</p>
+      <ul class="waiting">
+        {% for uid in friends.waiting %}
+        <li><span class="mono">{{ uid }}</span>
+          <form method="post" action="{{ url_for('main.remove_friend') }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="university_id" value="{{ uid }}">
+            <button class="linkbtn" type="submit">Cancel<span class="sr-only"> request to {{ uid }}</span></button>
+          </form></li>
+        {% endfor %}
+      </ul>
+      {% endif %}
+      <form class="addfriend" method="post" action="{{ url_for('main.add_friend') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <label class="sr-only" for="friend-id">Friend's university ID</label>
+        <input id="friend-id" name="university_id" placeholder="Friend's ID, e.g. u2100002" maxlength="20" required>
+        <button class="btn small" type="submit">Add</button>
+      </form>
+      <p class="foot" style="margin:8px 0 0">Your ID to share: <strong class="mono">{{ user.university_id }}</strong></p>
+    </section>
+  </aside>
+</div>
+
 <div class="row">
   <section class="card grow" aria-labelledby="details-h">
     <h2 id="details-h">Your details</h2>

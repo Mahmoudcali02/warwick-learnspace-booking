@@ -250,4 +250,20 @@
   </section>
 </div>
 
+<section class="card model-card" aria-labelledby="model-h">
+  <div class="spread">
+    <div>
+      <h2 id="model-h">Ask LearnSpace model</h2>
+      <p class="foot" style="margin:0">Trained on this system's own rooms, rules and help text, and on {{ model.learned_from_chats }} real chat{{ '' if model.learned_from_chats == 1 else 's' }} that ended in a booking. It retrains by itself whenever these change. Last trained {{ model.trained_at }}.</p>
+    </div>
+  </div>
+  <div class="study-stats" style="margin-top:14px">
+    <div><strong>{{ '%.0f'|format(model.intent_accuracy * 100) }}%</strong><span>tells booking requests from questions</span></div>
+    <div><strong>{{ '%.0f'|format(model.type_accuracy * 100) }}%</strong><span>picks the right kind of space</span></div>
+    <div><strong>{{ '%.0f'|format(model.resource_accuracy * 100) }}%</strong><span>recognises a room by name</span></div>
+    <div><strong>{{ model.sentences }}</strong><span>training sentences, {{ model.help_entries }} help entries</span></div>
+  </div>
+  <p class="foot" style="margin:12px 0 0">Accuracy is measured on {{ model.test_sentences }} sentences it never saw while training. Everything runs on this server, and only the sentence and the space chosen are kept, never who typed it.</p>
+</section>
+
 {% endblock %}

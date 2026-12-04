@@ -74,3 +74,20 @@ def test_older_waitlist_table_gets_the_new_column():
     assert "notified_at" in columns
     db.init_schema()                                   # safe to run again
     db.close()
+
+
+def test_first_waitlist_table_is_rebuilt_for_offers_and_keeps_its_rows():
+    """The first waitlist only allowed waiting, booked and left. Offers need more states."""
+    db = Database(":memory:")
+    db.conn.execute("PRAGMA foreign_keys = OFF")      # the old row points at people this test does not add
+    db.conn.execute("CREATE TABLE waitlist (waitlist_id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, "
+                    "resource_id INTEGER NOT NULL, reason_id INTEGER NOT NULL, start_at TEXT NOT NULL, "
+                    "end_at TEXT NOT NULL, joined_at TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'waiting' "
+                    "CHECK (state IN ('waiting', 'booked', 'left')), booking_id INTEGER, notified_at TEXT)")
+    db.conn.execute("INSERT INTO waitlist VALUES (7, 1, 1, 1, '2026-12-09 10:00', '2026-12-09 11:00', "
+                    "'2026-12-04 09:00', 'waiting', NULL, NULL)")
+    db.init_schema()
+    assert db.one("SELECT waitlist_id, state FROM waitlist")[:] == (7, "waiting")
+    db.execute("UPDATE waitlist SET state = 'offered', offer_expires_at = '2026-12-04 09:30'")
+    assert db.one("SELECT state FROM waitlist")[0] == "offered"
+    db.close()

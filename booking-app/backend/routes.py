@@ -1,10 +1,13 @@
 """Page routes. Each view reads the request, calls the service layer and renders a template."""
 import calendar
 import csv
+import hashlib
+import hmac
 import io
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 
-from flask import Blueprint, Response, abort, current_app, flash, redirect, render_template, request, url_for
+from flask import (Blueprint, Response, abort, current_app, flash, redirect, render_template, request, session,
+                   url_for)
 
 from . import analytics as an
 from . import charts
@@ -14,6 +17,7 @@ from .models import Booking
 from .repositories import AuditRepository, BookingRepository, ReferenceRepository, ResourceRepository
 from .config import AUDIENCES
 from .repositories import UserRepository
+from .assistant import load_criteria, save_criteria
 from .services import (ADMIN, BOOKER_ROLES, REPORT_ROLES, BookingError, InvalidInput, PermissionDenied,
                        ResourceService, allowed_statuses,
                        can_change, can_see_full_ids, can_view_all, only_a_clash)
@@ -26,7 +30,7 @@ def now() -> datetime:
     return current_app.config["BOOKING_CLOCK"]()
 
 
-HANDED_OVER = " The slot was given to the first person on the waitlist."
+HANDED_OVER = " The slot was offered to the first person on the waitlist."
 
 
 def handover_note() -> str:
@@ -122,9 +126,126 @@ ROLE_NAMES = {"student": "Student", "staff": "Staff", "admin": "Administrator"}
 @login_required
 def profile():
     user = current_user()
-    return render_template("profile.html", summary=get_service().profile_summary(user),
-                           role_name=ROLE_NAMES.get(user.role, user.role),
-                           waitlist=get_service().my_waitlist(user))
+    service = get_service()
+    return render_template("profile.html", summary=service.profile_summary(user),
+                           role_name=ROLE_NAMES.get(user.role, user.role), waitlist=service.my_waitlist(user),
+                           study=service.study_summary(user), friends=service.friends_board(user))
+
+
+@bp.route("/profile/friends", methods=["POST"])
+@login_required
+def add_friend():
+    try:
+        flash(get_service().add_friend(current_user(), request.form.get("university_id", "")), "success")
+    except InvalidInput as err:
+        flash(" ".join(err.messages), "error")
+    return redirect(url_for("main.profile") + "#friends")
+
+
+@bp.route("/profile/friends/remove", methods=["POST"])
+@login_required
+def remove_friend():
+    get_service().remove_friend(current_user(), request.form.get("university_id", ""))
+    flash("Removed from your friends board.", "success")
+    return redirect(url_for("main.profile") + "#friends")
+
+
+# Ask LearnSpace: a chat that floats on every page. The conversation lives in the signed session
+# cookie, never in the database. After each message the person goes back to the page they were on.
+def _back(target: str | None) -> str:
+    """Only a page on this site, never another website."""
+    if target and target.startswith("/") and not target.startswith("//") and "\\" not in target:
+        return target
+    return url_for("main.home")
+
+
+@bp.route("/ask", methods=["GET", "POST"])
+@roles_required(*BOOKER_ROLES)
+def ask():
+    if request.method == "GET":                     # the old chat page: open the floating chat instead
+        return redirect(url_for("main.search") + "#ask-chat")
+    chat = session.get("ask", {"turns": [], "criteria": {}})
+    message = request.form.get("message", "").strip()[:300]
+    if message:
+        answer = get_service().ask(current_user(), message, load_criteria(chat["criteria"]))
+        chat["turns"] = (chat["turns"] + [["you", message], ["bot", answer["reply"]]])[-12:]
+        chat["criteria"] = save_criteria(answer["criteria"])
+        chat["pending"] = save_criteria(answer["pending"]) if answer["kind"] == "confirm" else None
+        if answer["kind"] == "rooms" and answer["results"]:
+            chat["asked"] = message                  # the request that found the rooms, for the model to learn
+        session["ask"] = chat
+    return redirect(_back(request.form.get("back")) + "#ask-chat")
+
+
+@bp.route("/ask/confirm", methods=["POST"])
+@roles_required(*BOOKER_ROLES)
+def confirm_chat_booking():
+    """Confirm booking pressed in the chat. Goes through the same rules and clash check as the form."""
+    chat = session.get("ask") or {"turns": [], "criteria": {}}
+    if chat.get("pending"):
+        pending = load_criteria(chat["pending"])
+        try:
+            b = get_service().book_from_chat(current_user(), pending, chat.get("asked", ""))
+            reply = (f"Booked #{b.booking_id}: {b.resource_name}, {b.start_at:%a %d %b}, {b.start_at:%H:%M} to "
+                     f"{b.end_at:%H:%M}. It is in My bookings, where you can add it to your calendar.")
+        except (BookingError, PermissionDenied) as err:
+            reply = "I could not book that. " + " ".join(getattr(err, "messages", [str(err)]))
+        chat["turns"] = (chat["turns"] + [["bot", reply]])[-12:]
+        chat["pending"] = None
+        session["ask"] = chat
+    return redirect(_back(request.form.get("back")) + "#ask-chat")
+
+
+@bp.route("/ask/cancel", methods=["POST"])
+@roles_required(*BOOKER_ROLES)
+def cancel_chat_booking():
+    chat = session.get("ask") or {"turns": [], "criteria": {}}
+    if chat.get("pending"):
+        chat["turns"] = (chat["turns"] + [["bot", "Not booked. Tell me what else you need."]])[-12:]
+        chat["pending"] = None
+        session["ask"] = chat
+    return redirect(_back(request.form.get("back")) + "#ask-chat")
+
+
+@bp.route("/ask/clear", methods=["POST"])
+@roles_required(*BOOKER_ROLES)
+def clear_ask():
+    session.pop("ask", None)
+    return redirect(_back(request.form.get("back")) + "#ask-chat")
+
+
+# calendar file for one booking (works with Google, Outlook and Apple calendars)
+def _ics_text(value: str) -> str:
+    return value.replace("\\", "\\\\").replace(";", "\\;").replace(",", "\\,").replace("\n", "\\n")
+
+
+@bp.route("/bookings/<int:booking_id>/calendar.ics")
+@login_required
+def booking_calendar(booking_id):
+    try:
+        b = get_service().get_for(current_user(), booking_id)
+    except KeyError:
+        abort(404)
+    except PermissionDenied:
+        abort(403)
+    resource = ResourceRepository(get_db()).get(b.resource_id)
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    lines = [
+        "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//LearnSpace//Booking//EN", "CALSCALE:GREGORIAN", "METHOD:PUBLISH",
+        "BEGIN:VTIMEZONE", "TZID:Europe/London",
+        "BEGIN:DAYLIGHT", "TZOFFSETFROM:+0000", "TZOFFSETTO:+0100", "TZNAME:BST", "DTSTART:19700329T010000",
+        "RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU", "END:DAYLIGHT",
+        "BEGIN:STANDARD", "TZOFFSETFROM:+0100", "TZOFFSETTO:+0000", "TZNAME:GMT", "DTSTART:19701025T020000",
+        "RRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU", "END:STANDARD", "END:VTIMEZONE",
+        "BEGIN:VEVENT", f"UID:learnspace-booking-{b.booking_id}@{request.host.split(':')[0]}", f"DTSTAMP:{stamp}",
+        f"DTSTART;TZID=Europe/London:{b.start_at:%Y%m%dT%H%M%S}", f"DTEND;TZID=Europe/London:{b.end_at:%Y%m%dT%H%M%S}",
+        f"SUMMARY:{_ics_text(b.resource_name + ' (LearnSpace)')}",
+        f"LOCATION:{_ics_text(resource.location if resource else b.resource_name)}",
+        f"DESCRIPTION:{_ics_text(f'Booking #{b.booking_id}: {b.reason}. Scan the QR code on the door within 15 minutes of the start to check in.')}",
+        "BEGIN:VALARM", "TRIGGER:-PT30M", "ACTION:DISPLAY", "DESCRIPTION:LearnSpace booking in 30 minutes", "END:VALARM",
+        "END:VEVENT", "END:VCALENDAR"]
+    return Response("\r\n".join(lines) + "\r\n", mimetype="text/calendar", headers={
+        "Content-Disposition": f"attachment; filename=learnspace_booking_{b.booking_id}.ics"})
 
 
 @bp.route("/profile/my-data.csv")
@@ -190,8 +311,9 @@ def bookings():
     user = current_user()
     status = request.args.get("status") if request.args.get("status") in STATUSES else None
     text = request.args.get("q", "")[:60]
+    sort = "asc" if request.args.get("sort") == "asc" else "desc"      # anything else means latest first
     service = get_service()
-    everything = service.list_for(user, status=status, text=text)
+    everything = service.list_for(user, status=status, text=text, oldest_first=sort == "asc")
     pages = max(1, -(-len(everything) // PER_PAGE))                     # round up
     page = min(max(request.args.get("page", 1, type=int), 1), pages)
     rows = everything[(page - 1) * PER_PAGE: page * PER_PAGE]           # the browser only draws 50 rows
@@ -200,7 +322,7 @@ def bookings():
     can_tap = {b.booking_id for b in rows if service.can_check_in_now(user, b)}
     flagged = service.flagged_users() if user.role == ADMIN else []
     retention_due = len(get_retention().due()) if user.role == ADMIN else 0
-    return render_template("bookings.html", rows=rows, status=status, q=text, counts=counts, statuses=STATUSES,
+    return render_template("bookings.html", rows=rows, status=status, q=text, sort=sort, counts=counts, statuses=STATUSES,
                            waitlist=service.my_waitlist(user),
                            can_tap=can_tap, flagged=flagged, my_no_shows=service.no_show_count(user.user_id),
                            flag_limit=service.rules.no_show_flag_limit, retention_due=retention_due,
@@ -223,6 +345,7 @@ def _form_context(resource_id, day, start, end, reason, notes, errors=None,
     return dict(resource=resource, resources=resources, day=day, start=start,
                 end=end, reason=reason, notes=notes, errors=errors or [], booking=booking, reasons=REASONS, timeline=timeline,
                 can_wait=booking is None and only_a_clash(errors or []),
+                from_chat=request.values.get("from_chat") == "1",
                 day_label=start_dt.strftime("%a %d %b") if start_dt else day,
                 status=status, statuses=allowed_statuses(current_user()), history=history or [])
 
@@ -248,6 +371,10 @@ def new_booking():
             try:
                 new_id = get_service().create(user, Booking(None, user.user_id, resource_id, "Confirmed",
                                                             reason, start_dt, end_dt, notes))
+                if request.form.get("from_chat") == "1":          # the chat led here: teach the model
+                    said = [text for who, text in session.get("ask", {}).get("turns", []) if who == "you"]
+                    if said:
+                        get_service().learn_from_chat(user, said[-1], resource_id)
                 flash(f"Booking #{new_id} confirmed.", "success")
                 return redirect(url_for("main.bookings"))
             except BookingError as err:
@@ -366,6 +493,102 @@ def leave_waitlist(waitlist_id):
     return redirect(url_for("main.bookings"))
 
 
+@bp.route("/waitlist/<int:waitlist_id>/offer")
+@login_required
+def waitlist_offer(waitlist_id):
+    """Where the offer email links to. Shows the held slot with Accept and No thanks."""
+    entry = get_service().waitlist.get(waitlist_id)
+    if entry is None or entry["user_id"] != current_user().user_id:
+        abort(404)
+    still_open = entry["state"] == "offered" and entry["offer_expires_at"] > now()
+    return render_template("offer.html", entry=entry, still_open=still_open)
+
+
+@bp.route("/waitlist/<int:waitlist_id>/accept", methods=["POST"])
+@login_required
+def accept_offer(waitlist_id):
+    try:
+        booking = get_service().accept_offer(current_user(), waitlist_id)
+        flash(f"{booking.resource_name}, {booking.start_at:%a %d %b %H:%M} to {booking.end_at:%H:%M} is now "
+              "booked for you.", "success")
+    except KeyError:
+        abort(404)
+    except PermissionDenied:
+        abort(403)
+    except BookingError as err:
+        flash(" ".join(err.messages), "error")
+    return redirect(url_for("main.bookings"))
+
+
+@bp.route("/waitlist/<int:waitlist_id>/decline", methods=["POST"])
+@login_required
+def decline_offer(waitlist_id):
+    try:
+        get_service().decline_offer(current_user(), waitlist_id)
+        flash("No problem. The space has been offered to the next person waiting.", "success")
+    except KeyError:
+        abort(404)
+    except PermissionDenied:
+        abort(403)
+    except BookingError as err:
+        flash(" ".join(err.messages), "error")
+    return redirect(url_for("main.bookings"))
+
+
+@bp.route("/admin/outbox")
+@roles_required(ADMIN)
+def outbox():
+    """Every email the system has written. In the prototype no mail server is set up, so they wait here."""
+    return render_template("outbox.html", emails=get_service().outbox.recent())
+
+
+# QR check in: a printed code on each room's door
+def room_key(resource_id: int) -> str:
+    """Signs the room number with the app's secret key, so a scan link cannot be guessed or made up."""
+    secret = current_app.config["SECRET_KEY"].encode()
+    return hmac.new(secret, f"room-{resource_id}".encode(), hashlib.sha256).hexdigest()[:16]
+
+
+@bp.route("/admin/resources/<int:resource_id>/qr")
+@roles_required(ADMIN)
+def room_qr(resource_id):
+    """A poster to print and stick on the door. Scanning it opens the check in page for this room."""
+    import segno                                  # only needed here, so the rest runs without it
+    resource = ResourceRepository(get_db()).get(resource_id)
+    if resource is None:
+        abort(404)
+    link = url_for("main.scan", resource_id=resource_id, k=room_key(resource_id), _external=True)
+    svg = segno.make(link, error="m").svg_inline(omitsize=True, dark="#16161D", title=f"Check in code for {resource.name}")
+    return render_template("qr.html", resource=resource, svg=svg, link=link,
+                           grace=current_app.config["BOOKING_SETTINGS"].rules.check_in_grace_minutes)
+
+
+@bp.route("/scan/<int:resource_id>")
+@login_required
+def scan(resource_id):
+    """Opened by the phone camera from the code on the door. Checks in the person's booking."""
+    if not hmac.compare_digest(request.args.get("k", ""), room_key(resource_id)):
+        abort(404)
+    resource = ResourceRepository(get_db()).get(resource_id)
+    if resource is None:
+        abort(404)
+    booking, problem = None, None
+    try:
+        booking = get_service().check_in_by_room(current_user(), resource_id)
+    except BookingError as err:
+        problem = " ".join(err.messages)
+    return render_template("scan.html", resource=resource, booking=booking, problem=problem)
+
+
+@bp.route("/free-now")
+@roles_required(*BOOKER_ROLES)
+def free_now():
+    """Live list of rooms empty right now, including ones released by a no show."""
+    return render_template("free_now.html", rooms=get_service().free_now(current_user()), moment=now(),
+                           grace=current_app.config["BOOKING_SETTINGS"].rules.check_in_grace_minutes,
+                           timedelta_hour=timedelta(hours=1))
+
+
 @bp.route("/bookings/<int:booking_id>/check-in", methods=["POST"])
 @login_required
 def check_in(booking_id):
@@ -463,7 +686,8 @@ def analytics():
                            under=util[util["band"] == "Underused"].to_dict("records"),
                            high=util[util["band"] == "High demand"].to_dict("records"),
                            flagged=len(get_service().flagged_users()), busiest=busiest,
-                           viz=viz.build(report, get_service().rules, k, avg_util, busiest))
+                           viz=viz.build(report, get_service().rules, k, avg_util, busiest),
+                           model=get_service().assistant_model().report)
 
 
 @bp.route("/analytics/chart/<name>.png")

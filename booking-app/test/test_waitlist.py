@@ -65,27 +65,103 @@ def test_queue_position_follows_the_order_people_joined(world):
     assert waiting(world, "admin")[0]["position"] == 2
 
 
-# handing the slot over
-def test_cancelling_gives_the_slot_to_the_first_person_waiting(world):
+# offering the freed slot
+def offers(world, who):
+    return world["service"].my_offers(world["get"](who))
+
+
+def cancel_first(world, first, who="student"):
+    world["service"].cancel(world["get"](who), first)
+
+
+def test_cancelling_offers_the_slot_to_the_first_person_waiting(world):
     first = book(world, start="10:00", end="11:00")
     wait(world)
-    world["service"].cancel(world["get"]("student"), first)
-    mine = world["service"].list_for(world["get"]("student2"))
-    assert len(mine) == 1
-    given = mine[0]
-    assert (given.status, given.resource_name, given.start_at, given.end_at) == \
-           ("Confirmed", "Study Room 2.04", at("10:00"), at("11:00"))
-    assert given.notes == "Given to you from the waitlist."
-    assert waiting(world, "student2") == []
+    cancel_first(world, first)
+    assert world["service"].list_for(world["get"]("student2")) == []          # not booked without asking
+    offer = offers(world, "student2")[0]
+    assert (offer["resource_name"], offer["start_at"]) == ("Study Room 2.04", at("10:00"))
+    assert offer["offer_expires_at"] == NOW + timedelta(minutes=30)
 
 
-def test_only_the_first_in_line_gets_it_and_the_next_stays_waiting(world):
+def test_the_offer_is_never_longer_than_the_time_left_before_the_start(world):
+    first = book(world, start="10:00", end="11:00")
+    wait(world)
+    world["service"].clock = lambda: at("09:50")
+    cancel_first(world, first)
+    assert offers(world, "student2")[0]["offer_expires_at"] == at("10:00")
+
+
+def test_the_slot_is_held_while_the_offer_is_open(world):
+    first = book(world, start="10:00", end="11:00")
+    wait(world)
+    cancel_first(world, first)
+    with pytest.raises(BookingError) as err:
+        book(world, who="student3", start="10:00", end="11:00")
+    assert any("offered to someone on the waitlist" in m for m in err.value.messages)
+
+
+def test_accepting_the_offer_books_it(world):
+    first = book(world, start="10:00", end="11:00")
+    wait(world)
+    cancel_first(world, first)
+    booking = world["service"].accept_offer(world["get"]("student2"), offers(world, "student2")[0]["waitlist_id"])
+    assert (booking.status, booking.start_at, booking.notes) == ("Confirmed", at("10:00"), "Given to you from the waitlist.")
+    assert offers(world, "student2") == [] and waiting(world, "student2") == []
+    log = world["service"].audit.for_booking(booking.booking_id)
+    assert log[0]["action"] == "create" and log[0]["details"] == "accepted from the waitlist"
+
+
+def test_declining_passes_the_offer_to_the_next_person(world):
     first = book(world, start="10:00", end="11:00")
     wait(world, who="student2")
     wait(world, who="admin")
-    world["service"].cancel(world["get"]("student"), first)
-    assert len(world["service"].list_for(world["get"]("student2"))) == 1
-    assert waiting(world, "admin")[0]["position"] == 1
+    cancel_first(world, first)
+    assert offers(world, "admin") == []                                      # only one offer at a time
+    world["service"].decline_offer(world["get"]("student2"), offers(world, "student2")[0]["waitlist_id"])
+    assert offers(world, "student2") == [] and len(offers(world, "admin")) == 1
+
+
+def test_an_unanswered_offer_ends_and_moves_on(world):
+    first = book(world, start="10:00", end="11:00")
+    wait(world, who="student2")
+    wait(world, who="admin")
+    cancel_first(world, first)
+    world["service"].clock = lambda: NOW + timedelta(minutes=31)
+    world["service"].end_old_offers()
+    assert offers(world, "student2") == [] and waiting(world, "student2") == []
+    assert len(offers(world, "admin")) == 1
+
+
+def test_an_ended_offer_cannot_be_accepted(world):
+    first = book(world, start="10:00", end="11:00")
+    wait(world)
+    cancel_first(world, first)
+    entry_id = offers(world, "student2")[0]["waitlist_id"]
+    world["service"].clock = lambda: NOW + timedelta(minutes=31)
+    with pytest.raises(BookingError) as err:
+        world["service"].accept_offer(world["get"]("student2"), entry_id)
+    assert err.value.messages == ["This offer has ended."]
+
+
+def test_only_the_person_offered_can_answer(world):
+    first = book(world, start="10:00", end="11:00")
+    wait(world)
+    cancel_first(world, first)
+    entry_id = offers(world, "student2")[0]["waitlist_id"]
+    with pytest.raises(PermissionDenied):
+        world["service"].accept_offer(world["get"]("student3"), entry_id)
+
+
+def test_the_offer_is_emailed(world):
+    first = book(world, start="10:00", end="11:00")
+    wait(world)
+    cancel_first(world, first)
+    entry_id = offers(world, "student2")[0]["waitlist_id"]
+    email = world["service"].outbox.recent()[0]
+    assert email["to_address"] == "s2@example.ac.uk"
+    assert "Study Room 2.04" in email["subject"]
+    assert f"/waitlist/{entry_id}/offer" in email["body"] and "09:30" in email["body"]
 
 
 def test_someone_who_is_now_busy_is_skipped(world):
@@ -93,10 +169,8 @@ def test_someone_who_is_now_busy_is_skipped(world):
     wait(world, who="student2")
     wait(world, who="admin")
     book(world, who="student2", what="room2", start="10:00", end="11:00")   # student2 booked elsewhere
-    world["service"].cancel(world["get"]("student"), first)
-    admin_bookings = [b for b in world["service"].list_for(world["get"]("admin"))
-                      if b.user_id == world["ids"]["admin"]]
-    assert [b.resource_name for b in admin_bookings] == ["Study Room 2.04"]
+    cancel_first(world, first)
+    assert offers(world, "student2") == [] and len(offers(world, "admin")) == 1
     assert waiting(world, "student2")[0]["position"] == 1
 
 
@@ -104,16 +178,7 @@ def test_moving_a_booking_frees_its_old_slot_for_the_waitlist(world):
     first = book(world, start="10:00", end="11:00")
     wait(world)
     world["service"].update(world["get"]("student"), first, {"start_at": at("14:00"), "end_at": at("15:00")})
-    assert [b.start_at for b in world["service"].list_for(world["get"]("student2"))] == [at("10:00")]
-
-
-def test_the_handover_is_recorded_in_the_audit_log(world):
-    first = book(world, start="10:00", end="11:00")
-    wait(world)
-    world["service"].cancel(world["get"]("student"), first)
-    given = world["service"].list_for(world["get"]("student2"))[0]
-    log = world["service"].audit.for_booking(given.booking_id)
-    assert log[0]["action"] == "create" and log[0]["actor"] == "System"
+    assert offers(world, "student2")[0]["start_at"] == at("10:00")
 
 
 # leaving and expiry
@@ -136,20 +201,3 @@ def test_waits_for_times_that_have_passed_are_not_shown(world):
     wait(world)
     world["service"].clock = lambda: at("10:30")
     assert waiting(world, "student2") == []
-
-
-# telling the new holder
-def test_the_new_holder_is_told_once(world):
-    first = book(world, start="10:00", end="11:00")
-    wait(world)
-    world["service"].cancel(world["get"]("student"), first)
-    news = world["service"].collect_good_news(world["get"]("student2"))
-    assert [(n["resource_name"], n["start_at"]) for n in news] == [("Study Room 2.04", at("10:00"))]
-    assert world["service"].collect_good_news(world["get"]("student2")) == []
-
-
-def test_nobody_else_is_told(world):
-    first = book(world, start="10:00", end="11:00")
-    wait(world)
-    world["service"].cancel(world["get"]("student"), first)
-    assert world["service"].collect_good_news(world["get"]("student")) == []

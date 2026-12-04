@@ -1,0 +1,122 @@
+"""Ask LearnSpace: book by typing a sentence.
+
+The sentence is turned into a search (type, people, day, times, place). The free rooms then come from
+the normal availability check, so the assistant can never offer a room that breaks a rule or clashes.
+These tests use the built in parser, which needs no internet and no API key."""
+from datetime import date, time
+
+import pytest
+
+from backend.assistant import merge, parse, understand
+
+from .conftest import NOW, at, make
+
+MONDAY = date(2026, 11, 23)
+
+
+# understanding the sentence
+@pytest.mark.parametrize("text, expected", [
+    ("quiet room for 4 tomorrow 2 to 4",
+     {"type_name": "Study room", "quiet": True, "people": 4, "day": date(2026, 11, 24),
+      "start": time(14), "end": time(16)}),
+    ("group space for 6 people on Friday at 10am for 2 hours",
+     {"type_name": "Group space", "people": 6, "day": date(2026, 11, 27), "start": time(10), "end": time(12)}),
+    ("computer lab today 13:30 to 15:00",
+     {"type_name": "Computer lab", "day": MONDAY, "start": time(13, 30), "end": time(15)}),
+    ("a room in the library for just me on 9 Dec from 9 till 11am",
+     {"place": "library", "people": 1, "day": date(2026, 12, 9), "start": time(9), "end": time(11)}),
+    ("step free study room wednesday afternoon",
+     {"type_name": "Study room", "accessible": True, "day": date(2026, 11, 25), "start": time(14), "end": time(16)}),
+    ("can I borrow a laptop tomorrow at 2pm",
+     {"type_name": "Equipment", "day": date(2026, 11, 24), "start": time(14), "end": time(15)}),
+    ("somewhere for a group of five next monday 11-1",
+     {"type_name": "Group space", "people": 5, "day": date(2026, 11, 30), "start": time(11), "end": time(13)}),
+])
+def test_sentences_become_a_search(text, expected):
+    found = parse(text, MONDAY)
+    for key, value in expected.items():
+        assert found.get(key) == value, (text, key, found)
+
+
+def test_hours_are_not_mistaken_for_people():
+    found = parse("study room tomorrow at 10 for 2 hours", MONDAY)
+    assert "people" not in found and found["end"] == time(12)
+
+
+def test_a_follow_up_only_changes_what_it_mentions():
+    first = parse("quiet room for 4 tomorrow 2 to 4", MONDAY)
+    follow = merge(first, parse("what about Friday?", MONDAY))
+    assert follow["day"] == date(2026, 11, 27) and follow["people"] == 4 and follow["start"] == time(14)
+
+
+def test_an_ai_answer_is_used_when_there_is_one_and_checked_first():
+    fake_ai = lambda text, today: {"type_name": "Group space", "people": 3, "day": "2026-11-26",
+                                   "start": "15:00", "end": "17:00", "place": None}
+    found = understand("somewhere chill for my mates thursday 3ish", MONDAY, ai=fake_ai)
+    assert found["type_name"] == "Group space" and found["day"] == date(2026, 11, 26) and found["start"] == time(15)
+
+
+def test_a_broken_ai_answer_falls_back_to_the_parser():
+    def broken_ai(text, today):
+        raise TimeoutError("no internet")
+    found = understand("study room tomorrow 2 to 4", MONDAY, ai=broken_ai)
+    assert found["type_name"] == "Study room" and found["start"] == time(14)
+
+
+def test_made_up_values_from_the_ai_are_dropped():
+    fake_ai = lambda text, today: {"type_name": "Swimming pool", "people": -3, "day": "someday",
+                                   "start": "25:00", "end": "16:00"}
+    found = understand("study room tomorrow 2 to 4", MONDAY, ai=fake_ai)
+    assert found["type_name"] == "Study room" and found["start"] == time(14) and "people" not in found
+
+
+# answering with real free rooms
+def ask(world, text, who="student", previous=None):
+    return world["service"].ask(world["get"](who), text, previous)
+
+
+def test_the_answer_lists_free_rooms_that_fit(world):
+    answer = ask(world, "study room for 5 wednesday 10 to 12")
+    names = [r["resource"].name for r in answer["results"]]
+    assert names == ["Study Room 2.04"] and answer["start"] == at("10:00") and answer["end"] == at("12:00")
+    assert "free" in answer["reply"]
+
+
+def test_a_taken_room_is_not_offered_and_other_times_are(world):
+    world["service"].create(world["get"]("student2"), make(world, who="student2", start="10:00", end="12:00"))
+    answer = ask(world, "study room 2.04 wednesday 10 to 12")
+    assert answer["results"] == [] and answer["alternatives"]
+    assert answer["alternatives"][0]["start"] == at("12:00")
+
+
+def test_it_asks_for_a_time_when_none_is_given(world):
+    answer = ask(world, "a study room on wednesday")
+    assert answer["results"] == [] and "What time" in answer["reply"]
+
+
+def test_it_will_not_search_the_past(world):
+    answer = ask(world, "study room today 7 to 8am")
+    assert answer["results"] == [] and "already passed" in answer["reply"]
+
+
+def test_staff_only_rooms_are_never_offered_to_students(world):
+    answer = ask(world, "lecture theatre wednesday 10 to 12")
+    assert all(r["resource"].name != "Lecture Theatre L1" for r in answer["results"])
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("group room for 5 of us fri 1pm", {"people": 5, "start": time(13), "day": date(2026, 11, 27)}),
+    ("somewhere to revise with 3 friends tomorrow 4-6pm", {"people": 4, "start": time(16), "end": time(18)}),
+    ("room for 20 tomorrow 9 to 11", {"people": 20, "start": time(9)}),
+    ("quiet room on 2026-11-25 2 to 4", {"day": date(2026, 11, 25), "start": time(14), "end": time(16)}),
+    ("seminar room 15 dec 10am to noon", {"day": date(2026, 12, 15), "start": time(10), "end": time(12)}),
+    ("computer lab today from 2 for 90 minutes", {"start": time(14), "end": time(15, 30)}),
+])
+def test_everyday_phrasing(text, expected):
+    found = parse(text, MONDAY)
+    for key, value in expected.items():
+        assert found.get(key) == value, (text, key, found)
+
+
+def test_a_big_group_is_not_squeezed_into_a_small_type():
+    assert "type_name" not in parse("room for 20 tomorrow 9 to 11", MONDAY)

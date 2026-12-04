@@ -2,6 +2,7 @@
 
 Routes call this layer and never touch SQL. Each rule is a small function so it can be tested alone.
 """
+import re
 from dataclasses import replace
 from datetime import datetime, timedelta
 from typing import Callable
@@ -9,7 +10,8 @@ from typing import Callable
 from .config import AUDIENCES, RESOURCE_TYPES, STATUSES, Rules
 from .models import Booking, Resource, User
 from .repositories import (AuditRepository, BookingRepository, ReferenceRepository, ResourceRepository,
-                           UserRepository, WaitlistRepository)
+                           ChatExampleRepository, FriendRepository, OutboxRepository, UserRepository,
+                           WaitlistRepository, booking_counts)
 
 CONFIRMED, CANCELLED = "Confirmed", "Cancelled"
 ADMIN = "admin"
@@ -17,6 +19,7 @@ BOOKER_ROLES = {"student", "staff", "admin"}    # everyone can book for themselv
 REPORT_ROLES = {"admin"}                        # the administrator also manages resources and reads reports
 CLASH = "Booking clash:"                        # every clash message starts with this
 WAITLIST_NOTE = "Given to you from the waitlist."
+OFFER_MINUTES = 30                              # how long a freed slot is held for the person offered it
 
 
 class BookingError(Exception):
@@ -227,15 +230,20 @@ class BookingService:
         self.clock = clock
         self.term = term                     # (first day, last day) of term. None means always term time.
         self.waitlist = WaitlistRepository(bookings.db)
-        self.handed_over = []                # bookings the last change gave to people on the waitlist
+        self.outbox = OutboxRepository(bookings.db)
+        self.friends = FriendRepository(bookings.db)
+        self.examples = ChatExampleRepository(bookings.db)
+        self.handed_over = []                # waitlist offers the last change made
+        self.site_url = ""                   # start of the links in emails, set from the request
+        self.mailer = None                   # sends an email when a mail server is set up (mail.py)
 
     def in_term(self, moment: datetime) -> bool:
         return self.term is None or self.term[0] <= moment.date() <= self.term[1]
 
     # reading
-    def list_for(self, actor: User, status=None, text="") -> list:
+    def list_for(self, actor: User, status=None, text="", oldest_first=False) -> list:
         owner = None if can_view_all(actor) else actor.user_id
-        return self.bookings.search(status=status, text=text, user_id=owner)
+        return self.bookings.search(status=status, text=text, user_id=owner, oldest_first=oldest_first)
 
     def get_for(self, actor: User, booking_id: int) -> Booking:
         booking = self.bookings.get(booking_id)
@@ -271,9 +279,16 @@ class BookingService:
             return
         taken = self.bookings.holding_overlaps(resource.resource_id, booking.start_at, booking.end_at,
                                                exclude_id)
+        offered = self.waitlist.open_offers(self.clock(), resource_id=resource.resource_id,
+                                            start=booking.start_at, end=booking.end_at)
+        offered = [o for o in offered if o["user_id"] != owner.user_id]     # your own offer never blocks you
         if is_clash(taken, resource.units):
             spans = ", ".join(f"{b.start_at:%H:%M} to {b.end_at:%H:%M}" for b in taken)
             errors.append(f"{CLASH} {resource.name} is already booked from {spans}.")
+        elif is_clash(taken + offered, resource.units):
+            until = min(o["offer_expires_at"] for o in offered)
+            errors.append(f"{CLASH} {resource.name} is being offered to someone on the waitlist until "
+                          f"{until:%H:%M}. If they do not take it, you can book it then.")
         if self.bookings.user_overlaps(owner.user_id, booking.start_at, booking.end_at, exclude_id):
             errors.append("This person already has another booking at that time.")
         if owner.role != "admin":
@@ -352,6 +367,68 @@ class BookingService:
             "removal_on": graduated_on + timedelta(days=self.rules.retention_days) if graduated_on else None,
         }
 
+    # study summary and friends board
+    def study_summary(self, user: User) -> dict:
+        """Hours studied, when, where and the weekly streak. Only bookings the person checked in to
+        count (they end as Completed), so booking a room and not turning up adds nothing."""
+        done = self.bookings.search(status="Completed", user_id=user.user_id)
+        now = self.clock()
+        this_month = [b for b in done if (b.start_at.year, b.start_at.month) == (now.year, now.month)]
+        last = (now.replace(day=1) - timedelta(days=1))
+        last_month = [b for b in done if (b.start_at.year, b.start_at.month) == (last.year, last.month)]
+        when, where = {}, {}
+        for b in done:
+            part = "morning" if b.start_at.hour < 12 else "afternoon" if b.start_at.hour < 17 else "evening"
+            key = f"{b.start_at:%A} {part}s"
+            when[key] = when.get(key, 0) + b.hours
+            where[b.resource_name] = where.get(b.resource_name, 0) + b.hours
+        monday = lambda moment: (moment - timedelta(days=moment.weekday())).date()
+        weeks = {monday(b.start_at) for b in done}
+        week = monday(now) if monday(now) in weeks else monday(now) - timedelta(days=7)
+        streak = 0
+        while week in weeks:
+            streak, week = streak + 1, week - timedelta(days=7)
+        best = run = 0
+        for w in sorted(weeks):
+            run = run + 1 if w - timedelta(days=7) in weeks else 1
+            best = max(best, run)
+        booked = [b for b in self.bookings.search(user_id=user.user_id)
+                  if b.status != CANCELLED and (b.start_at.year, b.start_at.month) == (now.year, now.month)]
+        return {
+            "booked_hours_month": sum(b.hours for b in booked),
+            "hours_month": sum(b.hours for b in this_month), "sessions_month": len(this_month),
+            "hours_last_month": sum(b.hours for b in last_month), "hours_total": sum(b.hours for b in done),
+            "usually": max(when, key=when.get) if when else None,
+            "favourite_room": max(where, key=where.get) if where else None,
+            "streak_weeks": streak, "best_streak": best, "month_name": f"{now:%B}",
+        }
+
+    def add_friend(self, user: User, university_id: str) -> str:
+        """Saves the ID as typed. The same answer is given whether or not the ID exists."""
+        friend = (university_id or "").strip().lower()[:20]
+        if not friend:
+            raise InvalidInput(["Please enter a university ID."])
+        if friend == user.university_id.lower():
+            raise InvalidInput(["That is your own ID."])
+        self.friends.add(user.user_id, friend, self.clock())
+        return "Saved. They will appear on your board once they add you back."
+
+    def remove_friend(self, user: User, university_id: str) -> None:
+        self.friends.remove(user.user_id, (university_id or "").strip().lower())
+
+    def friends_board(self, user: User) -> dict:
+        """You and the friends who added you back, most hours this month first."""
+        people = [user] + [self.users.get(uid) for uid in self.friends.mutual(user.user_id)]
+        board = []
+        for person in people:
+            s = self.study_summary(person)
+            board.append({"name": person.full_name, "university_id": person.university_id, "is_me": person is user,
+                          "hours_month": s["hours_month"], "streak_weeks": s["streak_weeks"]})
+        board.sort(key=lambda row: (-row["hours_month"], -row["streak_weeks"], row["name"]))
+        friends = {p.university_id.lower() for p in people[1:]}
+        return {"board": board, "waiting": [uid for uid in self.friends.added_by(user.user_id) if uid not in friends],
+                "friends": sorted(friends)}
+
     def my_bookings(self, user: User) -> list:
         """Only this person's own bookings, even for the administrator. Used for Download my data."""
         return self.bookings.search(user_id=user.user_id)
@@ -393,19 +470,11 @@ class BookingService:
             raise PermissionDenied("You can only leave your own place on the waitlist.")
         self.waitlist.set_state(waitlist_id, "left")
 
-    def collect_good_news(self, user: User) -> list:
-        """Slots this person was given from the waitlist since they last opened a page.
-        Each one is returned once, so the message shows once."""
-        news = self.waitlist.untold(user.user_id)
-        if news:
-            self.waitlist.mark_told([n["waitlist_id"] for n in news], self.clock())
-        return news
-
     def hand_over(self, freed: Booking, now: datetime) -> list:
-        """Give a freed slot to the people waiting for it, first joined first. Anyone the rules
-        no longer allow (for example they booked something else at that time) is skipped and keeps
-        their place. Runs inside the caller's write lock. Returns the new booking ids."""
-        given = []
+        """Offer a freed slot to the first person waiting who the rules still allow (anyone who has
+        since booked something else at that time is skipped and keeps their place). The slot is held
+        for them for 30 minutes, or until the start if that is sooner, and they are emailed.
+        Runs inside the caller's write lock. Returns the waitlist ids offered."""
         for entry in self.waitlist.waiting_for(freed.resource_id, freed.start_at, freed.end_at):
             if entry["start_at"] <= now:
                 continue
@@ -415,11 +484,77 @@ class BookingService:
                 self.validate(booking, self.users.get(entry["user_id"]))
             except BookingError:
                 continue
+            expires = min(now + timedelta(minutes=OFFER_MINUTES), entry["start_at"])
+            self.waitlist.make_offer(entry["waitlist_id"], expires, now)
+            self._email_offer(entry, expires, now)
+            return [entry["waitlist_id"]]
+        return []
+
+    def my_offers(self, user: User) -> list:
+        """Slots being held for this person right now, waiting for their answer."""
+        return self.waitlist.open_offers(self.clock(), user_id=user.user_id)
+
+    def _open_offer(self, actor: User, waitlist_id: int) -> dict:
+        entry = self.waitlist.get(waitlist_id)
+        if entry is None:
+            raise KeyError(waitlist_id)
+        if entry["user_id"] != actor.user_id:
+            raise PermissionDenied("This offer was made to someone else.")
+        if entry["state"] != "offered" or entry["offer_expires_at"] <= self.clock():
+            raise BookingError(["This offer has ended."])
+        return entry
+
+    def accept_offer(self, actor: User, waitlist_id: int) -> Booking:
+        """Yes please: the held slot becomes a confirmed booking."""
+        with self.bookings.db.transaction(immediate=True):
+            entry, now = self._open_offer(actor, waitlist_id), self.clock()
+            booking = Booking(None, actor.user_id, entry["resource_id"], CONFIRMED, entry["reason"],
+                              entry["start_at"], entry["end_at"], WAITLIST_NOTE)
+            self.validate(booking, actor)
             new_id = self.bookings.add(booking, now)
-            self.waitlist.set_state(entry["waitlist_id"], "booked", new_id)
-            self.audit.record(None, "create", new_id, "from the waitlist", now)
-            given.append(new_id)
-        return given
+            self.waitlist.set_state(waitlist_id, "booked", new_id)
+            self.audit.record(actor.user_id, "create", new_id, "accepted from the waitlist", now)
+        return self.bookings.get(new_id)
+
+    def decline_offer(self, actor: User, waitlist_id: int) -> None:
+        """No thanks: the slot goes to the next person waiting."""
+        with self.bookings.db.transaction(immediate=True):
+            entry = self._open_offer(actor, waitlist_id)
+            self.waitlist.set_state(waitlist_id, "declined")
+            self.hand_over(self._slot_of(entry), self.clock())
+
+    def end_old_offers(self) -> int:
+        """Offers nobody answered in time pass to the next person. Runs before each page."""
+        ended = self.waitlist.ended_offers(self.clock())
+        if ended:
+            with self.bookings.db.transaction(immediate=True):
+                for entry in ended:
+                    self.waitlist.set_state(entry["waitlist_id"], "expired")
+                    self.hand_over(self._slot_of(entry), self.clock())
+        return len(ended)
+
+    @staticmethod
+    def _slot_of(entry: dict) -> Booking:
+        return Booking(None, entry["user_id"], entry["resource_id"], CANCELLED, entry["reason"],
+                       entry["start_at"], entry["end_at"])
+
+    def _email_offer(self, entry: dict, expires: datetime, now: datetime) -> None:
+        person = self.users.get(entry["user_id"])
+        link = f"{self.site_url}/waitlist/{entry['waitlist_id']}/offer"
+        when = f"{entry['start_at']:%a %d %b %H:%M} to {entry['end_at']:%H:%M}"
+        subject = f"{entry['resource_name']} is free for you: {when}"
+        body = (f"Hello {person.full_name},\n\n"
+                f"Good news. {entry['resource_name']}, {when}, came free and is free for you.\n"
+                f"We are holding it for you until {expires:%H:%M}. After that it goes to the next person waiting.\n\n"
+                f"Do you still want it? Accept or say no thanks here:\n{link}\n\n"
+                "You will also see this offer at the top of the page next time you open LearnSpace.\n\nLearnSpace")
+        email_id = self.outbox.add(person.email, subject, body, now)
+        if self.mailer:
+            try:
+                self.mailer(person.email, subject, body)
+                self.outbox.mark(email_id, now)
+            except Exception as err:               # a mail problem must never stop a booking change
+                self.outbox.mark(email_id, now, error=str(err)[:200])
 
     # check in by card tap, automatic no shows and flags
     def check_in_window(self, booking: Booking) -> tuple:
@@ -453,6 +588,25 @@ class BookingService:
         self.audit.record(actor.user_id, "check_in", booking_id, f"{now:%H:%M}", now)
         return self.bookings.get(booking_id)
 
+    def check_in_by_room(self, actor: User, resource_id: int) -> Booking:
+        """The QR code on the door. Finds this person's booking for this room that is open for
+        check in right now and checks it in. Clear messages for every other case."""
+        resource = self.resources.get(resource_id)
+        if resource is None:
+            raise KeyError(resource_id)
+        now = self.clock()
+        mine = [b for b in self.bookings.search(status=CONFIRMED, user_id=actor.user_id)
+                if b.resource_id == resource_id and b.end_at > now]
+        for booking in sorted(mine, key=lambda b: b.start_at):
+            opens, closes = self.check_in_window(booking)
+            if booking.checked_in_at:
+                raise BookingError([f"Already checked in at {booking.checked_in_at:%H:%M}."])
+            if opens <= now <= closes:
+                return self.check_in(actor, booking.booking_id)
+            if now < opens and booking.start_at.date() == now.date():
+                raise BookingError([f"Check in for your {booking.start_at:%H:%M} booking opens at {opens:%H:%M}."])
+        raise BookingError([f"You have no booking for {resource.name} at the moment."])
+
     def close_past_bookings(self) -> dict:
         """No tap by the end of the grace period makes a no show. A checked in booking that has
         ended is completed. Runs before each page, so statuses are always up to date."""
@@ -483,6 +637,201 @@ class BookingService:
         for b in held:
             taken[b.resource_id].append(b)
         return taken
+
+    # Ask LearnSpace
+    def assistant_model(self):
+        """The model trained on this LearnSpace's rooms, rules and learned chats. Retrains when they change."""
+        from .nlu import get_model
+        return get_model(self.resources.all(), self.rules, self.examples.all())
+
+    def learn_from_chat(self, user: User, text: str, resource_id: int) -> None:
+        """A chat that ended in a booking becomes a training sentence. Who typed it is not kept."""
+        if text and self.resources.get(resource_id):
+            self.examples.add(text, resource_id, self.clock())
+
+    HELLO = ("Hi! Tell me what you need, for example: quiet room for 4 tomorrow 2 to 4. You can also ask me "
+             "about the rules, like how long you can book for or what happens if you do not turn up.")
+
+    def ask(self, user: User, text: str, previous: dict | None = None, ai=None) -> dict:
+        """Answers a typed message. Requests for a space get rooms that are really free for this person
+        (availability, access and clashes come from the same checks as everything else). Questions get
+        the matching rule or room details. Greetings get a short hello."""
+        from .assistant import merge, understand
+        from .nlu import room_facts
+        now = self.clock()
+        found = understand(text, now.date(), ai) if text else {}
+        answer = {"criteria": dict(previous or {}), "results": [], "alternatives": [], "start": None, "end": None,
+                  "kind": "rooms", "source": None}
+        reading = self.assistant_model().read(text) if text else None
+        has_slots = any(k in found for k in ("start", "day", "people"))
+        if found.get("room_ref") and not self._room_exists(found, reading):
+            answer.update(kind="unknown", reply=f"I could not find a space called {found['room_ref']}. Try its full "
+                          "name, like Study Room 2.04, or tell me what you need, like a quiet room for 4.")
+            return answer
+        asking = bool(reading) and reading["intent"][0] == "question" and reading["intent"][1] >= 0.55
+        if text and re.search(r"\b(book|reserve|grab|take)\b", text.lower()) and not has_slots and not asking:
+            if not (previous or {}).get("start"):
+                answer["reply"] = ("What would you like to book, and when? For example: "
+                                   "quiet room for 4 tomorrow 2 to 4.")
+                return answer
+            return self._pick(user, text, found, reading, previous, answer)
+        if reading and not has_slots:
+            intent, sure = reading["intent"]
+            if intent == "chat" and sure >= 0.6 and "type_name" not in found:
+                answer.update(kind="chat", reply=self.HELLO)
+                return answer
+            if intent == "question" and sure >= 0.55:
+                resource_id, room_sure = reading["resource"]
+                room = self.resources.get(resource_id) if resource_id != "none" and room_sure >= 0.5 else None
+                if found.get("room_code"):
+                    room = next((r for r in self.resources.all() if found["room_code"] in r.name), room)
+                if room:
+                    answer.update(kind="answer", reply=room_facts(room), source=room.name)
+                    return answer
+                (title, reply, _), score = self.assistant_model().answer(text)
+                if score < 0.12:
+                    reply, title = ("I am not sure about that. Ask me about booking length, checking in, no shows, "
+                                    "the waitlist, opening hours or your data. Or tell me what space you need."), None
+                answer.update(kind="answer", reply=reply, source=title)
+                return answer
+        if reading:
+            type_name, sure = reading["type"]
+            if type_name != "none" and sure >= 0.6:
+                found["type_name"] = type_name                       # the trained model knows the wording
+            resource_id, sure = reading["resource"]
+            if resource_id != "none" and sure >= 0.6 and not found.get("room_code"):
+                found["resource_id"] = resource_id
+                found["type_name"] = self.resources.get(resource_id).type_name
+        wanted = merge(previous, found)
+        answer["criteria"] = wanted
+        if not wanted.get("start"):
+            answer["reply"] = "What time would you like? For example: tomorrow 2 to 4pm."
+            return answer
+        day = wanted.get("day") or (now.date() if datetime.combine(now.date(), wanted["start"]) > now
+                                    else now.date() + timedelta(days=1))
+        start, end = datetime.combine(day, wanted["start"]), datetime.combine(day, wanted["end"])
+        answer.update(start=start, end=end)
+        if start <= now:
+            answer["reply"] = "That time has already passed. Try a later time or another day."
+            return answer
+        when = f"{start:%a %d %b}, {start:%H:%M} to {end:%H:%M}"
+        who = f" for {wanted['people']}" if wanted.get("people") else ""
+        answer["results"] = self._matching(user, wanted, start, end)
+        if answer["results"]:
+            n = len(answer["results"])
+            answer["reply"] = f"{n} space{'s are' if n > 1 else ' is'} free{who} on {when}."
+            return answer
+        for hours in (1, -1, 2, -2, 3, -3):
+            s2, e2 = start + timedelta(hours=hours), end + timedelta(hours=hours)
+            if s2 > now and s2.date() == start.date() and e2.date() == start.date():
+                more = self._matching(user, wanted, s2, e2)
+                if more:
+                    answer["alternatives"].append({"start": s2, "end": e2, "results": more})
+                    if len(answer["alternatives"]) == 2:
+                        break
+        answer["reply"] = f"Nothing that matches is free{who} on {when}."
+        if answer["alternatives"]:
+            first = answer["alternatives"][0]
+            answer["reply"] += f" The nearest free time is {first['start']:%H:%M} to {first['end']:%H:%M}."
+        else:
+            answer["reply"] += " Try another day, or fewer details."
+        return answer
+
+    def _room_exists(self, found: dict, reading) -> bool:
+        number = found["room_ref"].split()[-1]
+        if any(re.search(rf"(?<![\w.]){re.escape(number)}(?![\w.])", r.name.lower()) for r in self.resources.active()):
+            return True
+        return bool(reading and reading["resource"][0] != "none" and reading["resource"][1] >= 0.6)
+
+    ORDINALS = {"first": 0, "1st": 0, "top": 0, "second": 1, "2nd": 1, "third": 2, "3rd": 2, "fourth": 3,
+                "4th": 3, "fifth": 4, "5th": 4, "last": -1}
+
+    def _pick(self, user: User, text: str, found: dict, reading, previous: dict, answer: dict) -> dict:
+        """"Book the first one", "book 2.04", "yes book it": choose from the rooms just shown and ask to confirm.
+        Nothing is booked until the person presses Confirm booking."""
+        wanted = dict(previous)
+        start = datetime.combine(wanted.get("day") or self.clock().date(), wanted["start"])
+        end = datetime.combine(start.date(), wanted["end"])
+        shown = self._matching(user, wanted, start, end)
+        answer.update(start=start, end=end, results=shown)
+        lowered, choice = text.lower(), None
+        for word, index in self.ORDINALS.items():
+            if re.search(rf"\b{word}\b", lowered) and shown:
+                choice = shown[index] if -len(shown) <= index < len(shown) else None
+                break
+        if choice is None and found.get("room_code"):
+            choice = next((f for f in shown if found["room_code"] in f["resource"].name), None)
+        if choice is None and reading and reading["resource"][0] != "none" and reading["resource"][1] >= 0.5:
+            choice = next((f for f in shown if f["resource"].resource_id == reading["resource"][0]), None)
+        if choice is None and len(shown) == 1:
+            choice = shown[0]
+        if choice is None:
+            answer["reply"] = ("Which one? Say for example: book the first one, or book " +
+                               (shown[0]["resource"].name if shown else "Study Room 2.04") + ".") if shown else \
+                "Nothing is free for that search any more. Try another time."
+            return answer
+        room = choice["resource"]
+        reason = "Group project work" if (wanted.get("people") or 1) > 1 else "Individual study"
+        answer.update(kind="confirm", results=[], pending={"resource_id": room.resource_id, "start": start, "end": end,
+                                                          "reason": reason},
+                      reply=f"Book {room.name}, {start:%a %d %b}, {start:%H:%M} to {end:%H:%M}, for {reason.lower()}?")
+        return answer
+
+    def book_from_chat(self, user: User, pending: dict, asked: str) -> Booking:
+        """Confirm booking pressed in the chat. The same rules and clash check as the booking form."""
+        booking = Booking(None, user.user_id, pending["resource_id"], CONFIRMED, pending["reason"],
+                          pending["start"], pending["end"], "Booked with Ask LearnSpace.")
+        new_id = self.create(user, booking)
+        self.learn_from_chat(user, asked, pending["resource_id"])
+        return self.bookings.get(new_id)
+
+    def _matching(self, user: User, wanted: dict, start: datetime, end: datetime) -> list:
+        """Free rooms for the whole time that fit the request. The room asked for by name comes first,
+        then rooms this person often books, then ones popular with their course, then the smallest."""
+        mine, course = booking_counts(self.bookings.db, user.user_id)
+        course_total = sum(course.values()) or 1
+        found = []
+        for resource, strip in self.find_available(start, end, wanted.get("type_name"), wanted.get("people") or 0,
+                                                   wanted.get("accessible", False), user=user):
+            text = f"{resource.name} {resource.location} {resource.department}".lower()
+            if wanted.get("place") and wanted["place"] not in text:
+                continue
+            if wanted.get("room_code") and wanted["room_code"] not in resource.name:
+                continue
+            rid = resource.resource_id
+            named = rid == wanted.get("resource_id")
+            share = course.get(rid, 0) / course_total
+            why = "The one you asked for" if named else "You often book this" if mine.get(rid, 0) >= 2 \
+                else "Popular with your course" if share >= 0.25 and course.get(rid, 0) >= 3 else None
+            score = (100 if named else 0) + 3 * mine.get(rid, 0) + 5 * share
+            found.append({"resource": resource, "strip": strip, "why": why, "score": score})
+        return sorted(found, key=lambda f: (-f["score"], f["resource"].capacity, f["resource"].name))[:6]
+
+    def free_now(self, user: User) -> list:
+        """Rooms this person may book that are empty right now, with how long they stay free.
+        A room whose booker did not turn up is marked as released."""
+        now = self.clock()
+        step = timedelta(minutes=self.rules.slot_minutes)
+        midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
+        book_start = midnight + step * -(-(now - midnight) // step)           # next half hour, rounding up
+        candidates = self.bookable_by(user, self.resources.active())
+        taken, released = self.held_by_resource(candidates, now), self.bookings.no_shows_at(now)
+        free = []
+        for r in candidates:
+            opens, closes = self.rules.opening(r.type_name, self.in_term(now))
+            closing = midnight + timedelta(hours=closes)
+            held = taken[r.resource_id]
+            if not (midnight + timedelta(hours=opens) <= now < closing) or \
+                    not self.is_free(r, held, now, max(book_start, now + timedelta(minutes=1))):
+                continue
+            until = book_start
+            while until < closing and self.is_free(r, held, until, until + step):
+                until += step
+            free.append({"resource": r, "free_until": until, "book_start": book_start,
+                         "released": r.resource_id in released,
+                         "can_book": (until - book_start) >= timedelta(hours=self.rules.min_hours)})
+        return sorted(free, key=lambda f: (not f["released"], -(f["free_until"] - now).total_seconds(),
+                                           f["resource"].name))
 
     def is_free(self, resource: Resource, held: list, start: datetime, end: datetime) -> bool:
         return not is_clash([b for b in held if b.overlaps(start, end)], resource.units)

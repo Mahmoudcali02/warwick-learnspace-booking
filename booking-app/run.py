@@ -21,5 +21,11 @@ else:
 
 app = create_app(settings)
 
+with app.test_request_context():         # train the Ask LearnSpace model now, so the first chat is instant
+    from backend.web import get_service
+    report = get_service().assistant_model().report
+    print(f"Ask LearnSpace model trained on {report['sentences']} sentences: "
+          f"{report['type_accuracy']:.0%} right on the kind of space in sentences it never saw.")
+
 if __name__ == "__main__":
     app.run(debug=False, port=int(os.environ.get("PORT", 5000)))

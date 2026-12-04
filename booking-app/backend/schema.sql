@@ -99,19 +99,55 @@ CREATE TABLE IF NOT EXISTS app_meta (
     value TEXT NOT NULL
 );
 -- People waiting for a slot that was taken. When the booking is cancelled or moved, the first
--- person waiting (oldest joined_at) is given the slot if every booking rule still allows it.
+-- person waiting (oldest joined_at) is offered the slot. It is held for them until offer_expires_at
+-- (30 minutes, or the start time if sooner). They accept or decline on the website or from the email.
+-- No answer in time, or a decline, passes the offer to the next person.
 CREATE TABLE IF NOT EXISTS waitlist (
-    waitlist_id INTEGER PRIMARY KEY,
-    user_id     INTEGER NOT NULL REFERENCES users(user_id),
-    resource_id INTEGER NOT NULL REFERENCES resources(resource_id),
-    reason_id   INTEGER NOT NULL REFERENCES booking_reasons(reason_id),
-    start_at    TEXT NOT NULL,
-    end_at      TEXT NOT NULL,
-    joined_at   TEXT NOT NULL,
-    state       TEXT NOT NULL DEFAULT 'waiting' CHECK (state IN ('waiting', 'booked', 'left')),
-    booking_id  INTEGER REFERENCES bookings(booking_id),   -- the booking it turned into
-    notified_at TEXT,                                      -- when the person was told they got it
+    waitlist_id      INTEGER PRIMARY KEY,
+    user_id          INTEGER NOT NULL REFERENCES users(user_id),
+    resource_id      INTEGER NOT NULL REFERENCES resources(resource_id),
+    reason_id        INTEGER NOT NULL REFERENCES booking_reasons(reason_id),
+    start_at         TEXT NOT NULL,
+    end_at           TEXT NOT NULL,
+    joined_at        TEXT NOT NULL,
+    state            TEXT NOT NULL DEFAULT 'waiting'
+                     CHECK (state IN ('waiting', 'offered', 'booked', 'declined', 'expired', 'left')),
+    booking_id       INTEGER REFERENCES bookings(booking_id),   -- the booking it turned into
+    notified_at      TEXT,                                      -- when the offer email was written
+    offer_expires_at TEXT,                                      -- the slot is held for them until then
     CHECK (end_at > start_at)
 );
 
 CREATE INDEX IF NOT EXISTS idx_waitlist_resource_time ON waitlist(resource_id, start_at, end_at);
+
+-- Every email the system sends, kept so the administrator can see what went out. When no mail
+-- server is set up (the prototype), emails stay here unsent and can be read on the Emails page.
+CREATE TABLE IF NOT EXISTS email_outbox (
+    email_id    INTEGER PRIMARY KEY,
+    to_address  TEXT NOT NULL,
+    subject     TEXT NOT NULL,
+    body        TEXT NOT NULL,
+    created_at  TEXT NOT NULL,
+    sent_at     TEXT,
+    error       TEXT
+);
+
+-- Study friends. A row means user_id added the person with that university ID. Two people only see
+-- each other on the friends board when both rows exist. The ID is kept as typed, so adding someone
+-- never reveals whether that ID belongs to a real person.
+CREATE TABLE IF NOT EXISTS study_friends (
+    user_id     INTEGER NOT NULL REFERENCES users(user_id),
+    friend_uid  TEXT NOT NULL,
+    added_at    TEXT NOT NULL,
+    PRIMARY KEY (user_id, friend_uid)
+);
+
+-- Sentences typed into Ask LearnSpace that ended in a booking. The model learns from them, so the way
+-- people really talk about a space (for example "the comfy one by the window") teaches it that space.
+-- Only the sentence and the space are kept, never who typed it.
+CREATE TABLE IF NOT EXISTS chat_examples (
+    example_id  INTEGER PRIMARY KEY,
+    text        TEXT NOT NULL,
+    resource_id INTEGER NOT NULL REFERENCES resources(resource_id),
+    created_at  TEXT NOT NULL
+);

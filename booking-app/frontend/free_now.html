@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}Free now · LearnSpace{% endblock %}
+{% block content %}
+<div class="spread">
+  <div>
+    <h1>Free now</h1>
+    <p class="lead">Spaces you can use right now, as of {{ moment.strftime('%H:%M') }}. If someone does not check in within {{ grace }} minutes of their start, their room appears here.</p>
+  </div>
+  <a class="btn ghost" href="{{ url_for('main.free_now') }}">Refresh</a>
+</div>
+{% if rooms %}
+<div class="free-grid">
+  {% for f in rooms %}
+  <article class="card free{% if f.released %} released{% endif %}">
+    {% if f.released %}<p class="free-tag">Released: the booker did not check in</p>{% endif %}
+    <h2>{{ f.resource.name }}</h2>
+    <p class="foot" style="margin:0">{{ f.resource.type_name }} · {{ f.resource.location }} · seats {{ f.resource.capacity }}</p>
+    <p class="free-until">Free until <strong>{{ 'closing' if f.free_until.hour == 0 and f.free_until.minute == 0 else f.free_until.strftime('%H:%M') }}</strong></p>
+    {% if f.can_book %}
+    <a class="btn small" href="{{ url_for('main.new_booking', resource_id=f.resource.resource_id, date=f.book_start.strftime('%Y-%m-%d'), start=f.book_start.strftime('%H:%M'), end=(f.book_start + timedelta_hour).strftime('%H:%M')) }}">Book from {{ f.book_start.strftime('%H:%M') }}</a>
+    {% else %}
+    <p class="foot" style="margin:0">Free for less than an hour, so it cannot be booked. You are welcome to use it until then.</p>
+    {% endif %}
+  </article>
+  {% endfor %}
+</div>
+{% else %}
+<div class="card"><p>Nothing is free right now. Try <a href="{{ url_for('main.search') }}">Find a space</a> for a later time.</p></div>
+{% endif %}
+{% endblock %}

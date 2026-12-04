@@ -2,6 +2,7 @@
 import re
 import shutil
 from datetime import date, datetime
+from urllib.parse import parse_qsl
 
 import pytest
 
@@ -394,14 +395,19 @@ def test_waitlist_demo_flow(client):
     db.close()
     page = client.post(f"/bookings/{owner_booking}/cancel", data={"csrf_token": token(client, "/bookings")},
                        follow_redirects=True).get_data(as_text=True)
-    assert "given to the first person on the waitlist" in page and 'class="toast success"' in page
+    assert "offered to the first person on the waitlist" in page and 'class="toast success"' in page
+    outbox = client.get("/admin/outbox").get_data(as_text=True)
+    assert "demo.student@example.ac.uk" in outbox and "is free for you" in outbox
 
     client.post("/logout", data={"csrf_token": token(client, "/bookings")})
     login(client, "u2100001")
     page = client.get("/bookings").get_data(as_text=True)
-    assert "From the waitlist" in page and "Waiting for a space" not in page
-    assert 'class="toast waitlist"' in page and "came free and is now yours" in page
-    assert "came free and is now yours" not in client.get("/bookings").get_data(as_text=True)   # told once
+    assert "is free for you" in page and "From the waitlist" not in page        # asked, not booked yet
+    entry = re.search(r'action="/waitlist/(\d+)/accept"', page).group(1)
+    assert "Accept" in client.get(f"/waitlist/{entry}/offer").get_data(as_text=True)    # the email link
+    page = client.post(f"/waitlist/{entry}/accept", data={"csrf_token": token(client, "/bookings")},
+                       follow_redirects=True).get_data(as_text=True)
+    assert "From the waitlist" in page and "is free for you" not in page and "Waiting for a space" not in page
 
 
 def test_student_leaves_the_waitlist_from_my_bookings(client):
@@ -476,3 +482,194 @@ def test_download_my_data_holds_only_my_own_records(client):
     mine = client.get("/bookings").get_data(as_text=True).count("/edit")
     assert len(text.split("Booking,Resource,Start,End,Reason,Status,Notes")[1].strip().splitlines()) == mine
     assert "u19971960" not in text
+
+
+# sorting my bookings by date
+def test_bookings_can_be_sorted_earliest_or_latest_first(client):
+    login(client, "u2100001")
+    ids = lambda page: re.findall(r'<td style="color:#4A5566">#(\d+)</td>', page)
+    latest = ids(client.get("/bookings").get_data(as_text=True))
+    earliest_page = client.get("/bookings?sort=asc").get_data(as_text=True)
+    assert len(latest) > 2 and ids(earliest_page) == latest[::-1]
+    assert 'sort=asc' in earliest_page.split('aria-label="Filter by status"')[1].split("</nav>")[0]   # tabs keep it
+    assert '<option value="asc" selected>Earliest first</option>' in earliest_page
+
+
+def test_unknown_sort_falls_back_to_latest_first(client):
+    login(client, "u2100001")
+    ids = lambda page: re.findall(r'<td style="color:#4A5566">#(\d+)</td>', page)
+    assert ids(client.get("/bookings?sort=sideways").get_data(as_text=True)) == \
+           ids(client.get("/bookings").get_data(as_text=True))
+
+
+# QR check in and Free now
+def test_admin_prints_a_qr_code_for_each_room(client):
+    login(client, "admin01")
+    page = client.get("/admin/resources/1/qr").get_data(as_text=True)
+    assert "<svg" in page and "Scan to check in" in page and "/scan/1?k=" in page
+
+
+def test_students_cannot_open_the_qr_poster(client):
+    login(client, "u2100001")
+    assert client.get("/admin/resources/1/qr").status_code == 403
+
+
+def test_a_made_up_room_code_is_refused(client):
+    login(client, "u2100001")
+    assert client.get("/scan/1?k=guess").status_code == 404
+
+
+def test_scanning_signed_out_goes_to_sign_in_and_comes_back(client):
+    login(client, "admin01")
+    link = re.search(r'(/scan/1\?k=[0-9a-f]+)', client.get("/admin/resources/1/qr").get_data(as_text=True)).group(1)
+    client.post("/logout", data={"csrf_token": token(client, "/bookings")})
+    response = client.get(link)
+    assert response.status_code == 302 and "/login?next=" in response.headers["Location"]
+    assert "k%3D" in response.headers["Location"] or "k=" in response.headers["Location"]
+
+
+def test_scanning_with_no_booking_explains(client):
+    login(client, "admin01")
+    link = re.search(r'(/scan/1\?k=[0-9a-f]+)', client.get("/admin/resources/1/qr").get_data(as_text=True)).group(1)
+    client.post("/logout", data={"csrf_token": token(client, "/bookings")})
+    login(client, "u23113952")
+    page = client.get(link).get_data(as_text=True)
+    assert "You have no booking for Library Study Room 2.04 at the moment." in page
+
+
+def test_free_now_page(client):
+    login(client, "u2100001")
+    page = client.get("/free-now").get_data(as_text=True)
+    assert "Free now" in page and "Free until" in page
+    assert 'href="/free-now"' in client.get("/bookings").get_data(as_text=True)
+
+
+# Ask LearnSpace, study summary and calendar
+def chat(client, message, back="/bookings"):
+    return client.post("/ask", data={"message": message, "back": back, "csrf_token": token(client, "/bookings")})
+
+
+def test_the_chat_floats_on_every_page_and_answers_where_you_are(client):
+    login(client, "u2100001")
+    page = client.get("/bookings").get_data(as_text=True)
+    assert 'id="ask-chat"' in page and 'class="chat-fab"' in page and 'name="back" value="/bookings"' in page
+    response = chat(client, f"quiet room for 4 on {DEMO_DAY} 2 to 4")
+    assert response.headers["Location"].endswith("/bookings#ask-chat")                  # stays on your page
+    page = client.get("/bookings").get_data(as_text=True)
+    assert "quiet room for 4" in page and "free for 4" in page
+    assert re.search(r'href="/bookings/new\?resource_id=\d+&amp;date=' + DEMO_DAY +
+                     '&amp;start=14:00&amp;end=16:00&amp;from_chat=1"', page)
+    chat(client, "what about 4 to 6?")
+    page = client.get("/bookings").get_data(as_text=True)
+    assert "16:00 to 18:00" in page and "what about 4 to 6?" in page                   # remembers the rest
+    client.post("/ask/clear", data={"back": "/bookings", "csrf_token": token(client, "/bookings")})
+    assert "what about 4 to 6?" not in client.get("/bookings").get_data(as_text=True)
+
+
+def test_the_chat_answers_questions_from_the_rules(client):
+    login(client, "u2100001")
+    chat(client, "how long can I book for?")
+    assert "2 hours" in client.get("/bookings").get_data(as_text=True)
+
+
+def test_the_chat_only_returns_to_pages_on_this_site(client):
+    login(client, "u2100001")
+    response = chat(client, "hello", back="https://example.com/steal")
+    assert response.headers["Location"].endswith("/#ask-chat")
+
+
+def test_the_old_ask_page_opens_the_floating_chat(client):
+    login(client, "u2100001")
+    response = client.get("/ask")
+    assert response.status_code == 302 and response.headers["Location"].endswith("#ask-chat")
+
+
+def test_find_a_space_has_the_ask_box(client):
+    login(client, "u2100001")
+    page = client.get("/search").get_data(as_text=True)
+    assert 'action="/ask"' in page and 'name="back" value="/search"' in page
+
+
+def test_booking_from_the_chat_teaches_the_model(client):
+    login(client, "u2100001")
+    chat(client, f"the comfy one by the window on {DEMO_DAY} 2 to 4")
+    page = client.get("/bookings").get_data(as_text=True)
+    link = re.search(r'href="(/bookings/new\?[^"]*from_chat=1)"', page).group(1).replace("&amp;", "&")
+    form = client.get(link).get_data(as_text=True)
+    assert 'name="from_chat" value="1"' in form
+    values = {k: v for k, v in parse_qsl(link.split("?", 1)[1]) if k in ("resource_id", "date", "start", "end")}
+    client.post("/bookings/new", data={**values, "reason": "Individual study", "notes": "", "from_chat": "1",
+                                        "csrf_token": token(client, link)})
+    db = Database(client.application.config["BOOKING_SETTINGS"].database)
+    learned = db.query("SELECT text FROM chat_examples")
+    db.close()
+    assert [row[0] for row in learned] == [f"the comfy one by the window on {DEMO_DAY} 2 to 4"]
+
+
+def test_admin_sees_how_accurate_the_chat_model_is(client):
+    login(client, "admin01")
+    page = client.get("/analytics").get_data(as_text=True)
+    assert "Ask LearnSpace model" in page and "sentences it never saw" in page
+
+
+def test_profile_shows_the_study_summary_and_friends(client):
+    login(client, "u2100001")
+    page = client.get("/profile").get_data(as_text=True)
+    assert "Your study" in page and "week streak" in page and "Friends board" in page
+    page = client.post("/profile/friends", data={"university_id": "u19971960", "csrf_token": token(client, "/profile")},
+                       follow_redirects=True).get_data(as_text=True)
+    assert "once they add you back" in page and "u19971960" in page
+
+
+def test_add_a_booking_to_your_calendar(client):
+    login(client, "u2100001")
+    page = client.get("/bookings").get_data(as_text=True)
+    booking_id = re.search(r'href="/bookings/(\d+)/calendar.ics"', page).group(1)
+    response = client.get(f"/bookings/{booking_id}/calendar.ics")
+    text = response.get_data(as_text=True)
+    assert response.mimetype == "text/calendar" and "attachment" in response.headers["Content-Disposition"]
+    for part in ("BEGIN:VCALENDAR", "BEGIN:VEVENT", "DTSTART;TZID=Europe/London:", "SUMMARY:", "LOCATION:",
+                 f"UID:learnspace-booking-{booking_id}@", "END:VCALENDAR"):
+        assert part in text
+    assert "\r\n" in text                                                             # calendars expect CRLF
+
+
+def test_you_cannot_download_someone_elses_booking(client):
+    login(client, "admin01")
+    everyone = re.findall(r'href="/bookings/(\d+)/calendar.ics"', client.get("/bookings").get_data(as_text=True))
+    client.post("/logout", data={"csrf_token": token(client, "/bookings")})
+    login(client, "u23113952")
+    mine = set(re.findall(r'href="/bookings/(\d+)/calendar.ics"', client.get("/bookings").get_data(as_text=True)))
+    other = next(b for b in everyone if b not in mine)
+    assert client.get(f"/bookings/{other}/calendar.ics").status_code in (403, 404)
+
+
+def test_booking_straight_from_the_chat_with_a_confirm_button(client):
+    login(client, "u2100001")
+    chat(client, f"quiet room for 4 on {DEMO_DAY} 2 to 4")
+    chat(client, "book the first one")
+    page = client.get("/bookings").get_data(as_text=True)
+    assert 'action="/ask/confirm"' in page and "Confirm booking" in page
+    response = client.post("/ask/confirm", data={"back": "/bookings", "csrf_token": token(client, "/bookings")})
+    assert response.headers["Location"].endswith("/bookings#ask-chat")
+    page = client.get("/bookings").get_data(as_text=True)
+    assert re.search(r"Booked #\d+", page) and 'action="/ask/confirm"' not in page
+
+
+def test_saying_no_to_the_confirm_keeps_looking(client):
+    login(client, "u2100001")
+    chat(client, f"quiet room for 4 on {DEMO_DAY} 2 to 4")
+    chat(client, "book the first one")
+    client.post("/ask/cancel", data={"back": "/bookings", "csrf_token": token(client, "/bookings")})
+    page = client.get("/bookings").get_data(as_text=True)
+    assert 'action="/ask/confirm"' not in page and "Not booked" in page
+
+
+def test_booking_form_redraws_the_timeline_when_the_date_changes(client):
+    """One small local script, only on the booking form. Without it, Check availability does the same job."""
+    login(client, "u2100001")
+    page = client.get("/bookings/new?resource_id=1").get_data(as_text=True)
+    assert '<script src="/static/booking.js" defer></script>' in page
+    assert page.count("<script") == 1 and 'value="check"' in page                   # nothing inline, button kept
+    script = client.get("/static/booking.js").get_data(as_text=True)
+    assert 'name="date"' in script and 'name="resource_id"' in script and "requestSubmit" in script
