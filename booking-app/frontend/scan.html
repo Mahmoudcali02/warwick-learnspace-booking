@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}Check in · {{ resource.name }}{% endblock %}
+{% block content %}
+<div class="narrow scan">
+  {% if booking %}
+  <div class="scan-icon ok" aria-hidden="true"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></div>
+  <h1>You are checked in</h1>
+  <p class="lead">{{ resource.name }}, {{ booking.start_at.strftime('%H:%M') }} to {{ booking.end_at.strftime('%H:%M') }}. Checked in at {{ booking.checked_in_at.strftime('%H:%M') }}.</p>
+  <a class="btn" href="{{ url_for('main.bookings') }}">My bookings</a>
+  {% else %}
+  <div class="scan-icon" aria-hidden="true"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 8v5M12 16.5v.5"/><circle cx="12" cy="12" r="9"/></svg></div>
+  <h1>{{ resource.name }}</h1>
+  <p class="lead">{{ problem }}</p>
+  <div class="row-actions">
+    <a class="btn" href="{{ url_for('main.free_now') }}">See what is free now</a>
+    <a class="btn ghost" href="{{ url_for('main.bookings') }}">My bookings</a>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

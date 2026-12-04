@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}Waitlist offer · LearnSpace{% endblock %}
+{% block content %}
+<div class="narrow">
+  <h1>Your waitlist offer</h1>
+  {% if still_open %}
+  <p class="lead">The offer is shown above. Accept it to book the space, or say no thanks so the next person can have it.</p>
+  {% elif entry.state == 'booked' %}
+  <div class="card"><p>You accepted this one. {{ entry.resource_name }}, {{ entry.start_at.strftime('%a %d %b, %H:%M') }} to {{ entry.end_at.strftime('%H:%M') }} is in <a href="{{ url_for('main.bookings') }}">My bookings</a>.</p></div>
+  {% else %}
+  <div class="card"><p>This offer has ended, so {{ entry.resource_name }} at {{ entry.start_at.strftime('%H:%M') }} on {{ entry.start_at.strftime('%a %d %b') }} has gone to the next person waiting.</p>
+  <a class="btn" href="{{ url_for('main.free_now') }}">See what is free now</a></div>
+  {% endif %}
+</div>
+{% endblock %}

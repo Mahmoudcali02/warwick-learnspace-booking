@@ -3,9 +3,10 @@ import secrets
 from datetime import date
 from functools import wraps
 
-from flask import abort, current_app, flash, g, redirect, render_template, request, session, url_for
+from flask import abort, current_app, g, redirect, render_template, request, session, url_for
 
 from .database import Database
+from .mail import smtp_mailer
 from .repositories import (AuditRepository, BookingRepository, ResourceRepository, UserRepository)
 from .services import BookingService, RetentionService
 
@@ -25,6 +26,8 @@ def get_service() -> BookingService:
         g.service = BookingService(BookingRepository(db), ResourceRepository(db), UserRepository(db),
                                    AuditRepository(db), settings.rules, current_app.config["BOOKING_CLOCK"],
                                    term)
+        g.service.site_url = request.url_root.rstrip("/") if request else ""
+        g.service.mailer = smtp_mailer()
     return g.service
 
 
@@ -44,7 +47,8 @@ def login_required(view):
     @wraps(view)
     def wrapped(*args, **kwargs):
         if current_user() is None:
-            return redirect(url_for("auth.login", next=request.path))
+            back = request.full_path if request.query_string else request.path      # keeps ?k= on a QR scan
+            return redirect(url_for("auth.login", next=back))
         return view(*args, **kwargs)
     return wrapped
 
@@ -81,15 +85,13 @@ def init_app(app) -> None:
         """Turn missed check ins into no shows before any page is shown."""
         if request.endpoint and request.endpoint != "static":
             get_service().close_past_bookings()
+            get_service().end_old_offers()          # unanswered waitlist offers pass to the next person
 
-    @app.before_request
-    def tell_about_waitlist():
-        """Someone on the waitlist was given a slot: tell them on the next page they open."""
+    @app.context_processor
+    def waitlist_offers():
+        """Any slot held for the signed in person shows at the top of every page until they answer."""
         user = current_user() if request.endpoint and request.endpoint != "static" else None
-        if user and request.method == "GET":
-            for n in get_service().collect_good_news(user):
-                flash(f"{n['resource_name']}, {n['start_at']:%a %d %b %H:%M} to {n['end_at']:%H:%M} came free "
-                      "and is now yours. It is in your bookings.", "waitlist")
+        return {"open_offers": get_service().my_offers(user) if user else []}
 
     @app.before_request
     def check_csrf():

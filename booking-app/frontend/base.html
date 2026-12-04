@@ -27,11 +27,15 @@
     <a href="{{ url_for('main.home') }}" {% if page == 'main.home' %}class="active" aria-current="page"{% endif %}>Home</a>
     {% endif %}
     <a href="{{ url_for('main.search') }}" {% if page in ['main.search', 'main.new_booking'] %}class="active" aria-current="page"{% endif %}>Find a space</a>
+    {% if not admin %}
+    <a href="{{ url_for('main.free_now') }}" {% if page == 'main.free_now' %}class="active" aria-current="page"{% endif %}>Free now</a>
+    {% endif %}
     <a href="{{ url_for('main.bookings') }}" {% if page in ['main.bookings', 'main.edit_booking', 'main.delete_booking'] %}class="active" aria-current="page"{% endif %}>{{ 'Manage bookings' if admin else 'My bookings' }}</a>
     {% if admin %}
     <a href="{{ url_for('main.admin_resources') }}" {% if page in ['main.admin_resources', 'main.resource_form'] %}class="active" aria-current="page"{% endif %}>Resources</a>
     <a href="{{ url_for('main.admin_people') }}" {% if page == 'main.admin_people' %}class="active" aria-current="page"{% endif %}>People</a>
     <a href="{{ url_for('main.analytics') }}" {% if page == 'main.analytics' %}class="active" aria-current="page"{% endif %}>Analytics</a>
+    <a href="{{ url_for('main.outbox') }}" {% if page == 'main.outbox' %}class="active" aria-current="page"{% endif %}>Emails</a>
     {% endif %}
   </nav>
   <form class="quick-search" method="get" action="{{ url_for('main.bookings') }}" role="search">
@@ -74,6 +78,26 @@
   {% endif %}
   {% endwith %}
 <main id="content">
+  {% for o in open_offers|default([]) %}
+  {# a slot held for this person from the waitlist: asked on every page until they answer #}
+  <section class="offer" aria-labelledby="offer-{{ o.waitlist_id }}">
+    <div>
+      <p class="offer-tag">From your waitlist</p>
+      <h2 id="offer-{{ o.waitlist_id }}">{{ o.resource_name }}, {{ o.start_at.strftime('%a %d %b, %H:%M') }} to {{ o.end_at.strftime('%H:%M') }} is free for you</h2>
+      <p>Do you still want it? We are holding it for you until <strong>{{ o.offer_expires_at.strftime('%H:%M') }}</strong>, then it goes to the next person waiting.</p>
+    </div>
+    <div class="offer-actions">
+      <form method="post" action="{{ url_for('main.accept_offer', waitlist_id=o.waitlist_id) }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button class="btn" type="submit">Accept</button>
+      </form>
+      <form method="post" action="{{ url_for('main.decline_offer', waitlist_id=o.waitlist_id) }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button class="btn ghost" type="submit">No thanks</button>
+      </form>
+    </div>
+  </section>
+  {% endfor %}
   {% block content %}{% endblock %}
 </main>
 </body>

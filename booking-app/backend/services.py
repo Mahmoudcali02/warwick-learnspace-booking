@@ -9,7 +9,7 @@ from typing import Callable
 from .config import AUDIENCES, RESOURCE_TYPES, STATUSES, Rules
 from .models import Booking, Resource, User
 from .repositories import (AuditRepository, BookingRepository, ReferenceRepository, ResourceRepository,
-                           UserRepository, WaitlistRepository)
+                           OutboxRepository, UserRepository, WaitlistRepository)
 
 CONFIRMED, CANCELLED = "Confirmed", "Cancelled"
 ADMIN = "admin"
@@ -17,6 +17,7 @@ BOOKER_ROLES = {"student", "staff", "admin"}    # everyone can book for themselv
 REPORT_ROLES = {"admin"}                        # the administrator also manages resources and reads reports
 CLASH = "Booking clash:"                        # every clash message starts with this
 WAITLIST_NOTE = "Given to you from the waitlist."
+OFFER_MINUTES = 30                              # how long a freed slot is held for the person offered it
 
 
 class BookingError(Exception):
@@ -227,7 +228,10 @@ class BookingService:
         self.clock = clock
         self.term = term                     # (first day, last day) of term. None means always term time.
         self.waitlist = WaitlistRepository(bookings.db)
-        self.handed_over = []                # bookings the last change gave to people on the waitlist
+        self.outbox = OutboxRepository(bookings.db)
+        self.handed_over = []                # waitlist offers the last change made
+        self.site_url = ""                   # start of the links in emails, set from the request
+        self.mailer = None                   # sends an email when a mail server is set up (mail.py)
 
     def in_term(self, moment: datetime) -> bool:
         return self.term is None or self.term[0] <= moment.date() <= self.term[1]
@@ -271,9 +275,16 @@ class BookingService:
             return
         taken = self.bookings.holding_overlaps(resource.resource_id, booking.start_at, booking.end_at,
                                                exclude_id)
+        offered = self.waitlist.open_offers(self.clock(), resource_id=resource.resource_id,
+                                            start=booking.start_at, end=booking.end_at)
+        offered = [o for o in offered if o["user_id"] != owner.user_id]     # your own offer never blocks you
         if is_clash(taken, resource.units):
             spans = ", ".join(f"{b.start_at:%H:%M} to {b.end_at:%H:%M}" for b in taken)
             errors.append(f"{CLASH} {resource.name} is already booked from {spans}.")
+        elif is_clash(taken + offered, resource.units):
+            until = min(o["offer_expires_at"] for o in offered)
+            errors.append(f"{CLASH} {resource.name} is being offered to someone on the waitlist until "
+                          f"{until:%H:%M}. If they do not take it, you can book it then.")
         if self.bookings.user_overlaps(owner.user_id, booking.start_at, booking.end_at, exclude_id):
             errors.append("This person already has another booking at that time.")
         if owner.role != "admin":
@@ -393,19 +404,11 @@ class BookingService:
             raise PermissionDenied("You can only leave your own place on the waitlist.")
         self.waitlist.set_state(waitlist_id, "left")
 
-    def collect_good_news(self, user: User) -> list:
-        """Slots this person was given from the waitlist since they last opened a page.
-        Each one is returned once, so the message shows once."""
-        news = self.waitlist.untold(user.user_id)
-        if news:
-            self.waitlist.mark_told([n["waitlist_id"] for n in news], self.clock())
-        return news
-
     def hand_over(self, freed: Booking, now: datetime) -> list:
-        """Give a freed slot to the people waiting for it, first joined first. Anyone the rules
-        no longer allow (for example they booked something else at that time) is skipped and keeps
-        their place. Runs inside the caller's write lock. Returns the new booking ids."""
-        given = []
+        """Offer a freed slot to the first person waiting who the rules still allow (anyone who has
+        since booked something else at that time is skipped and keeps their place). The slot is held
+        for them for 30 minutes, or until the start if that is sooner, and they are emailed.
+        Runs inside the caller's write lock. Returns the waitlist ids offered."""
         for entry in self.waitlist.waiting_for(freed.resource_id, freed.start_at, freed.end_at):
             if entry["start_at"] <= now:
                 continue
@@ -415,11 +418,77 @@ class BookingService:
                 self.validate(booking, self.users.get(entry["user_id"]))
             except BookingError:
                 continue
+            expires = min(now + timedelta(minutes=OFFER_MINUTES), entry["start_at"])
+            self.waitlist.make_offer(entry["waitlist_id"], expires, now)
+            self._email_offer(entry, expires, now)
+            return [entry["waitlist_id"]]
+        return []
+
+    def my_offers(self, user: User) -> list:
+        """Slots being held for this person right now, waiting for their answer."""
+        return self.waitlist.open_offers(self.clock(), user_id=user.user_id)
+
+    def _open_offer(self, actor: User, waitlist_id: int) -> dict:
+        entry = self.waitlist.get(waitlist_id)
+        if entry is None:
+            raise KeyError(waitlist_id)
+        if entry["user_id"] != actor.user_id:
+            raise PermissionDenied("This offer was made to someone else.")
+        if entry["state"] != "offered" or entry["offer_expires_at"] <= self.clock():
+            raise BookingError(["This offer has ended."])
+        return entry
+
+    def accept_offer(self, actor: User, waitlist_id: int) -> Booking:
+        """Yes please: the held slot becomes a confirmed booking."""
+        with self.bookings.db.transaction(immediate=True):
+            entry, now = self._open_offer(actor, waitlist_id), self.clock()
+            booking = Booking(None, actor.user_id, entry["resource_id"], CONFIRMED, entry["reason"],
+                              entry["start_at"], entry["end_at"], WAITLIST_NOTE)
+            self.validate(booking, actor)
             new_id = self.bookings.add(booking, now)
-            self.waitlist.set_state(entry["waitlist_id"], "booked", new_id)
-            self.audit.record(None, "create", new_id, "from the waitlist", now)
-            given.append(new_id)
-        return given
+            self.waitlist.set_state(waitlist_id, "booked", new_id)
+            self.audit.record(actor.user_id, "create", new_id, "accepted from the waitlist", now)
+        return self.bookings.get(new_id)
+
+    def decline_offer(self, actor: User, waitlist_id: int) -> None:
+        """No thanks: the slot goes to the next person waiting."""
+        with self.bookings.db.transaction(immediate=True):
+            entry = self._open_offer(actor, waitlist_id)
+            self.waitlist.set_state(waitlist_id, "declined")
+            self.hand_over(self._slot_of(entry), self.clock())
+
+    def end_old_offers(self) -> int:
+        """Offers nobody answered in time pass to the next person. Runs before each page."""
+        ended = self.waitlist.ended_offers(self.clock())
+        if ended:
+            with self.bookings.db.transaction(immediate=True):
+                for entry in ended:
+                    self.waitlist.set_state(entry["waitlist_id"], "expired")
+                    self.hand_over(self._slot_of(entry), self.clock())
+        return len(ended)
+
+    @staticmethod
+    def _slot_of(entry: dict) -> Booking:
+        return Booking(None, entry["user_id"], entry["resource_id"], CANCELLED, entry["reason"],
+                       entry["start_at"], entry["end_at"])
+
+    def _email_offer(self, entry: dict, expires: datetime, now: datetime) -> None:
+        person = self.users.get(entry["user_id"])
+        link = f"{self.site_url}/waitlist/{entry['waitlist_id']}/offer"
+        when = f"{entry['start_at']:%a %d %b %H:%M} to {entry['end_at']:%H:%M}"
+        subject = f"{entry['resource_name']} is free for you: {when}"
+        body = (f"Hello {person.full_name},\n\n"
+                f"Good news. {entry['resource_name']}, {when}, came free and is free for you.\n"
+                f"We are holding it for you until {expires:%H:%M}. After that it goes to the next person waiting.\n\n"
+                f"Do you still want it? Accept or say no thanks here:\n{link}\n\n"
+                "You will also see this offer at the top of the page next time you open LearnSpace.\n\nLearnSpace")
+        email_id = self.outbox.add(person.email, subject, body, now)
+        if self.mailer:
+            try:
+                self.mailer(person.email, subject, body)
+                self.outbox.mark(email_id, now)
+            except Exception as err:               # a mail problem must never stop a booking change
+                self.outbox.mark(email_id, now, error=str(err)[:200])
 
     # check in by card tap, automatic no shows and flags
     def check_in_window(self, booking: Booking) -> tuple:
@@ -453,6 +522,25 @@ class BookingService:
         self.audit.record(actor.user_id, "check_in", booking_id, f"{now:%H:%M}", now)
         return self.bookings.get(booking_id)
 
+    def check_in_by_room(self, actor: User, resource_id: int) -> Booking:
+        """The QR code on the door. Finds this person's booking for this room that is open for
+        check in right now and checks it in. Clear messages for every other case."""
+        resource = self.resources.get(resource_id)
+        if resource is None:
+            raise KeyError(resource_id)
+        now = self.clock()
+        mine = [b for b in self.bookings.search(status=CONFIRMED, user_id=actor.user_id)
+                if b.resource_id == resource_id and b.end_at > now]
+        for booking in sorted(mine, key=lambda b: b.start_at):
+            opens, closes = self.check_in_window(booking)
+            if booking.checked_in_at:
+                raise BookingError([f"Already checked in at {booking.checked_in_at:%H:%M}."])
+            if opens <= now <= closes:
+                return self.check_in(actor, booking.booking_id)
+            if now < opens and booking.start_at.date() == now.date():
+                raise BookingError([f"Check in for your {booking.start_at:%H:%M} booking opens at {opens:%H:%M}."])
+        raise BookingError([f"You have no booking for {resource.name} at the moment."])
+
     def close_past_bookings(self) -> dict:
         """No tap by the end of the grace period makes a no show. A checked in booking that has
         ended is completed. Runs before each page, so statuses are always up to date."""
@@ -483,6 +571,32 @@ class BookingService:
         for b in held:
             taken[b.resource_id].append(b)
         return taken
+
+    def free_now(self, user: User) -> list:
+        """Rooms this person may book that are empty right now, with how long they stay free.
+        A room whose booker did not turn up is marked as released."""
+        now = self.clock()
+        step = timedelta(minutes=self.rules.slot_minutes)
+        midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
+        book_start = midnight + step * -(-(now - midnight) // step)           # next half hour, rounding up
+        candidates = self.bookable_by(user, self.resources.active())
+        taken, released = self.held_by_resource(candidates, now), self.bookings.no_shows_at(now)
+        free = []
+        for r in candidates:
+            opens, closes = self.rules.opening(r.type_name, self.in_term(now))
+            closing = midnight + timedelta(hours=closes)
+            held = taken[r.resource_id]
+            if not (midnight + timedelta(hours=opens) <= now < closing) or \
+                    not self.is_free(r, held, now, max(book_start, now + timedelta(minutes=1))):
+                continue
+            until = book_start
+            while until < closing and self.is_free(r, held, until, until + step):
+                until += step
+            free.append({"resource": r, "free_until": until, "book_start": book_start,
+                         "released": r.resource_id in released,
+                         "can_book": (until - book_start) >= timedelta(hours=self.rules.min_hours)})
+        return sorted(free, key=lambda f: (not f["released"], -(f["free_until"] - now).total_seconds(),
+                                           f["resource"].name))
 
     def is_free(self, resource: Resource, held: list, start: datetime, end: datetime) -> bool:
         return not is_clash([b for b in held if b.overlaps(start, end)], resource.units)

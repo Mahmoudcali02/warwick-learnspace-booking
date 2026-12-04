@@ -108,6 +108,50 @@ dl.details dt { color: var(--muted); }
 dl.details dd { margin: 0; overflow-wrap: anywhere; font-weight: 600; }
 @media (max-width: 640px) { dl.details { grid-template-columns: minmax(0, 1fr); gap: 2px; } dl.details dd { margin-bottom: 10px; } }
 
+/* waitlist offer, asked at the top of every page until answered */
+.offer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px;
+         padding: 20px 22px; margin-bottom: 20px; border-radius: 20px; background: #FBF3FD;
+         border: 2px solid #D9A8E8; }
+.offer > div:first-child { flex: 1 1 320px; min-width: 0; }
+.offer h2 { font-size: 18px; margin: 2px 0 6px; }
+.offer p { margin: 0; }
+.offer-tag { font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: #8A3BA3; }
+.offer-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+
+/* single message pages */
+.narrow { max-width: 620px; margin: 0 auto; }
+.scan { text-align: center; padding: 24px 0; }
+.scan .lead { margin-bottom: 22px; }
+.scan-icon { width: 76px; height: 76px; border-radius: 50%; display: grid; place-items: center; margin: 0 auto 16px;
+             background: #FCEBDD; color: #C9762E; }
+.scan-icon.ok { background: #E4F5EC; color: #2E9E6A; }
+.row-actions { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+
+/* emails */
+.email pre { white-space: pre-wrap; font: inherit; font-size: 14px; background: #F6F7FB; border-radius: 12px;
+             padding: 14px; margin: 12px 0 0; color: #3A4456; }
+
+/* free now */
+.free-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: 16px; }
+.free h2 { font-size: 17px; margin: 0 0 4px; }
+.free.released { border: 2px solid #8FD1AE; }
+.free-tag { display: inline-block; font-size: 12px; font-weight: 700; color: #1F5A3D; background: #E0F0E7;
+            border-radius: 999px; padding: 3px 10px; margin: 0 0 8px; }
+.free-until { font-size: 15px; margin: 12px 0; }
+
+/* QR poster: prints on its own page */
+.poster { text-align: center; max-width: 520px; margin: 0 auto; padding: 32px 24px; }
+.poster h2 { font-size: 30px; margin: 4px 0; }
+.poster-eyebrow { font-weight: 700; color: #8A3BA3; letter-spacing: .08em; text-transform: uppercase; font-size: 13px; margin: 0; }
+.poster-lead { font-size: 20px; margin: 0 0 12px; }
+.qr svg { display: block; width: min(320px, 100%); height: auto; margin: 0 auto; }
+.poster-foot { font-size: 14px; color: #4A5566; margin: 12px 0 0; }
+.poster-link { overflow-wrap: anywhere; color: #8A94A6; }
+@media print {
+  header, .noprint, .toasts, .offer { display: none !important; }
+  body, main, .poster { background: #fff !important; box-shadow: none !important; border: 0 !important; }
+}
+
 /* toasts: fixed in the top corner, closed with a CSS checkbox, no JavaScript */
 .toasts { position: fixed; top: 80px; right: 20px; z-index: 50; display: flex; flex-direction: column; gap: 10px;
           width: min(380px, calc(100% - 32px)); pointer-events: none; }

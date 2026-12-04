@@ -1,6 +1,8 @@
 """Page routes. Each view reads the request, calls the service layer and renders a template."""
 import calendar
 import csv
+import hashlib
+import hmac
 import io
 from datetime import date, datetime, timedelta
 
@@ -26,7 +28,7 @@ def now() -> datetime:
     return current_app.config["BOOKING_CLOCK"]()
 
 
-HANDED_OVER = " The slot was given to the first person on the waitlist."
+HANDED_OVER = " The slot was offered to the first person on the waitlist."
 
 
 def handover_note() -> str:
@@ -365,6 +367,102 @@ def leave_waitlist(waitlist_id):
     except PermissionDenied:
         abort(403)
     return redirect(url_for("main.bookings"))
+
+
+@bp.route("/waitlist/<int:waitlist_id>/offer")
+@login_required
+def waitlist_offer(waitlist_id):
+    """Where the offer email links to. Shows the held slot with Accept and No thanks."""
+    entry = get_service().waitlist.get(waitlist_id)
+    if entry is None or entry["user_id"] != current_user().user_id:
+        abort(404)
+    still_open = entry["state"] == "offered" and entry["offer_expires_at"] > now()
+    return render_template("offer.html", entry=entry, still_open=still_open)
+
+
+@bp.route("/waitlist/<int:waitlist_id>/accept", methods=["POST"])
+@login_required
+def accept_offer(waitlist_id):
+    try:
+        booking = get_service().accept_offer(current_user(), waitlist_id)
+        flash(f"{booking.resource_name}, {booking.start_at:%a %d %b %H:%M} to {booking.end_at:%H:%M} is now "
+              "booked for you.", "success")
+    except KeyError:
+        abort(404)
+    except PermissionDenied:
+        abort(403)
+    except BookingError as err:
+        flash(" ".join(err.messages), "error")
+    return redirect(url_for("main.bookings"))
+
+
+@bp.route("/waitlist/<int:waitlist_id>/decline", methods=["POST"])
+@login_required
+def decline_offer(waitlist_id):
+    try:
+        get_service().decline_offer(current_user(), waitlist_id)
+        flash("No problem. The space has been offered to the next person waiting.", "success")
+    except KeyError:
+        abort(404)
+    except PermissionDenied:
+        abort(403)
+    except BookingError as err:
+        flash(" ".join(err.messages), "error")
+    return redirect(url_for("main.bookings"))
+
+
+@bp.route("/admin/outbox")
+@roles_required(ADMIN)
+def outbox():
+    """Every email the system has written. In the prototype no mail server is set up, so they wait here."""
+    return render_template("outbox.html", emails=get_service().outbox.recent())
+
+
+# QR check in: a printed code on each room's door
+def room_key(resource_id: int) -> str:
+    """Signs the room number with the app's secret key, so a scan link cannot be guessed or made up."""
+    secret = current_app.config["SECRET_KEY"].encode()
+    return hmac.new(secret, f"room-{resource_id}".encode(), hashlib.sha256).hexdigest()[:16]
+
+
+@bp.route("/admin/resources/<int:resource_id>/qr")
+@roles_required(ADMIN)
+def room_qr(resource_id):
+    """A poster to print and stick on the door. Scanning it opens the check in page for this room."""
+    import segno                                  # only needed here, so the rest runs without it
+    resource = ResourceRepository(get_db()).get(resource_id)
+    if resource is None:
+        abort(404)
+    link = url_for("main.scan", resource_id=resource_id, k=room_key(resource_id), _external=True)
+    svg = segno.make(link, error="m").svg_inline(omitsize=True, dark="#16161D", title=f"Check in code for {resource.name}")
+    return render_template("qr.html", resource=resource, svg=svg, link=link,
+                           grace=current_app.config["BOOKING_SETTINGS"].rules.check_in_grace_minutes)
+
+
+@bp.route("/scan/<int:resource_id>")
+@login_required
+def scan(resource_id):
+    """Opened by the phone camera from the code on the door. Checks in the person's booking."""
+    if not hmac.compare_digest(request.args.get("k", ""), room_key(resource_id)):
+        abort(404)
+    resource = ResourceRepository(get_db()).get(resource_id)
+    if resource is None:
+        abort(404)
+    booking, problem = None, None
+    try:
+        booking = get_service().check_in_by_room(current_user(), resource_id)
+    except BookingError as err:
+        problem = " ".join(err.messages)
+    return render_template("scan.html", resource=resource, booking=booking, problem=problem)
+
+
+@bp.route("/free-now")
+@roles_required(*BOOKER_ROLES)
+def free_now():
+    """Live list of rooms empty right now, including ones released by a no show."""
+    return render_template("free_now.html", rooms=get_service().free_now(current_user()), moment=now(),
+                           grace=current_app.config["BOOKING_SETTINGS"].rules.check_in_grace_minutes,
+                           timedelta_hour=timedelta(hours=1))
 
 
 @bp.route("/bookings/<int:booking_id>/check-in", methods=["POST"])

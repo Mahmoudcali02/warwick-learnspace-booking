@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}Check in code · {{ resource.name }}{% endblock %}
+{% block content %}
+<div class="spread noprint">
+  <div>
+    <h1>Check in code</h1>
+    <p class="lead">Print this and put it on the door of {{ resource.name }}. People scan it with their phone camera when they arrive.</p>
+  </div>
+  <a class="btn ghost" href="{{ url_for('main.admin_resources') }}">Back to resources</a>
+</div>
+<section class="card poster" aria-label="Poster for {{ resource.name }}">
+  <p class="poster-eyebrow">LearnSpace</p>
+  <h2>{{ resource.name }}</h2>
+  <p class="poster-lead">Scan to check in</p>
+  <div class="qr">{{ svg|safe }}</div>
+  <p class="poster-foot">Scan by {{ grace }} minutes after your start time. If nobody checks in, the room is released for others to book.</p>
+  <p class="poster-link noprint"><small>{{ link }}</small></p>
+</section>
+<p class="foot noprint">Each code is signed with the system's secret key, so the link cannot be guessed or made up for another room.</p>
+{% endblock %}

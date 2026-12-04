@@ -75,14 +75,37 @@ class Database:
 
     # columns added after the first release. CREATE TABLE IF NOT EXISTS skips a table that already
     # exists, so an older database gets these added here instead of losing its bookings.
-    NEW_COLUMNS = {"waitlist": [("notified_at", "TEXT")]}
+    NEW_COLUMNS = {"waitlist": [("notified_at", "TEXT"), ("offer_expires_at", "TEXT")]}
 
     def _add_missing_columns(self) -> None:
+        self._rebuild_old_waitlist()
         for table, columns in self.NEW_COLUMNS.items():
             have = {row[1] for row in self.query(f"PRAGMA table_info({table})")}
             for name, kind in columns:
                 if name not in have:
                     self.execute(f"ALTER TABLE {table} ADD COLUMN {name} {kind}")
+        self.conn.commit()
+
+    def _rebuild_old_waitlist(self) -> None:
+        """The first waitlist only allowed three states. SQLite cannot change a CHECK rule in place,
+        so an older table is copied into the new one, keeping every row."""
+        row = self.one("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'waitlist'")
+        if row is None or "'offered'" in row[0]:
+            return
+        schema = SCHEMA_PATH.read_text(encoding="utf-8")
+        start = schema.index("CREATE TABLE IF NOT EXISTS waitlist")
+        create = schema[start:schema.index(");", start) + 2]
+        old = [r[1] for r in self.query("PRAGMA table_info(waitlist)")]
+        self.conn.commit()
+        self.conn.execute("PRAGMA foreign_keys = OFF")     # SQLite's own advice for rebuilding a table
+        self.conn.execute("ALTER TABLE waitlist RENAME TO waitlist_old")
+        self.conn.execute(create)
+        new = {r[1] for r in self.query("PRAGMA table_info(waitlist)")}
+        keep = ", ".join(c for c in old if c in new)
+        self.conn.execute(f"INSERT INTO waitlist ({keep}) SELECT {keep} FROM waitlist_old")
+        self.conn.execute("DROP TABLE waitlist_old")
+        self.conn.commit()
+        self.conn.executescript(schema)              # puts the index back and switches foreign keys on
         self.conn.commit()
 
     def lookup_id(self, table: str, name: str) -> int:

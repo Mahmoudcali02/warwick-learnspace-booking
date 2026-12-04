@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}Emails · LearnSpace{% endblock %}
+{% block content %}
+<div class="spread">
+  <div>
+    <h1>Emails</h1>
+    <p class="lead">Every email LearnSpace has written, newest first.</p>
+  </div>
+</div>
+<div class="card">
+  <p class="foot" style="margin:0">No mail server is connected in the prototype, so emails wait here marked Not sent. Once the university mail relay is set up (see mail.py), they are sent and marked Sent.</p>
+</div>
+{% for e in emails %}
+<article class="card email">
+  <div class="spread">
+    <div><strong>{{ e.subject }}</strong><br><small>To {{ e.to_address }} · written {{ e.created_at[:16] }}</small></div>
+    <span class="chip {{ 'Completed' if e.sent_at else 'Cancelled' }}">{{ 'Sent' if e.sent_at else 'Not sent' }}</span>
+  </div>
+  <pre>{{ e.body }}</pre>
+  {% if e.error %}<p class="foot">Could not send: {{ e.error }}</p>{% endif %}
+</article>
+{% else %}
+<div class="card"><p>No emails yet. One is written whenever someone on a waitlist is offered a space.</p></div>
+{% endfor %}
+{% endblock %}

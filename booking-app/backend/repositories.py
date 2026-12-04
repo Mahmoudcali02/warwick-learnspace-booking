@@ -309,6 +309,12 @@ class BookingRepository:
         return self.db.one("SELECT COUNT(*) FROM bookings b JOIN booking_statuses s USING (status_id) "
                            "WHERE s.name = 'No show' AND b.user_id = ?", (user_id,))[0]
 
+    def no_shows_at(self, moment) -> set:
+        """Resources whose booking for this moment was missed, so the room stands empty."""
+        return {r[0] for r in self.db.query(
+            "SELECT b.resource_id FROM bookings b JOIN booking_statuses s ON s.status_id = b.status_id "
+            "WHERE s.name = 'No show' AND b.start_at <= ? AND b.end_at > ?", (to_text(moment), to_text(moment)))}
+
     def holding_overlaps(self, resource_id, start, end, exclude_id=None) -> list:
         """Confirmed bookings on this resource that overlap the time range."""
         sql = (_BOOKING_SELECT + " WHERE b.resource_id = ? AND s.holds_slot = 1 "
@@ -382,7 +388,7 @@ class WaitlistRepository:
 
     _SELECT = """
         SELECT w.waitlist_id, w.user_id, w.resource_id, r.name AS reason, w.start_at, w.end_at,
-               w.joined_at, w.state, w.booking_id, res.name AS resource_name
+               w.joined_at, w.state, w.booking_id, w.offer_expires_at, res.name AS resource_name
         FROM waitlist w
         JOIN booking_reasons r ON r.reason_id = w.reason_id
         JOIN resources res     ON res.resource_id = w.resource_id
@@ -396,6 +402,7 @@ class WaitlistRepository:
         entry = dict(row)
         entry["start_at"], entry["end_at"] = to_dt(row["start_at"]), to_dt(row["end_at"])
         entry["joined_at"] = to_dt(row["joined_at"])
+        entry["offer_expires_at"] = to_dt(row["offer_expires_at"]) if row["offer_expires_at"] else None
         return entry
 
     def add(self, user_id, resource_id, reason, start, end, now) -> int:
@@ -437,18 +444,51 @@ class WaitlistRepository:
              to_text(entry["joined_at"]), to_text(entry["joined_at"]), entry["waitlist_id"]))
         return row[0] + 1
 
-    def untold(self, user_id: int) -> list:
-        """Slots this person was given from the waitlist that they have not been told about yet."""
-        return [self._entry(r) for r in self.db.query(
-            self._SELECT + " WHERE w.state = 'booked' AND w.notified_at IS NULL AND w.user_id = ? "
-            "ORDER BY w.start_at", (user_id,))]
-
-    def mark_told(self, waitlist_ids: list, now) -> None:
+    def make_offer(self, waitlist_id: int, expires, now) -> None:
+        """Hold the slot for this person until expires. notified_at records when they were emailed."""
         with self.db.transaction():
-            self.db.conn.executemany("UPDATE waitlist SET notified_at = ? WHERE waitlist_id = ?",
-                                     [(to_text(now), i) for i in waitlist_ids])
+            self.db.execute("UPDATE waitlist SET state = 'offered', offer_expires_at = ?, notified_at = ? "
+                            "WHERE waitlist_id = ?", (to_text(expires), to_text(now), waitlist_id))
+
+    def open_offers(self, now, user_id=None, resource_id=None, start=None, end=None) -> list:
+        """Offers still waiting for an answer, optionally for one person or one slot."""
+        sql, params = self._SELECT + " WHERE w.state = 'offered' AND w.offer_expires_at > ?", [to_text(now)]
+        if user_id is not None:
+            sql += " AND w.user_id = ?"
+            params.append(user_id)
+        if resource_id is not None:
+            sql += " AND w.resource_id = ? AND w.start_at < ? AND w.end_at > ?"
+            params += [resource_id, to_text(end), to_text(start)]
+        return [self._entry(r) for r in self.db.query(sql + " ORDER BY w.offer_expires_at", tuple(params))]
+
+    def ended_offers(self, now) -> list:
+        """Offers nobody answered in time."""
+        return [self._entry(r) for r in self.db.query(
+            self._SELECT + " WHERE w.state = 'offered' AND w.offer_expires_at <= ?", (to_text(now),))]
 
     def set_state(self, waitlist_id: int, state: str, booking_id: int | None = None) -> None:
         with self.db.transaction():
             self.db.execute("UPDATE waitlist SET state = ?, booking_id = ? WHERE waitlist_id = ?",
                             (state, booking_id, waitlist_id))
+
+
+class OutboxRepository:
+    """Emails the system has written, newest first. Sent ones carry sent_at."""
+
+    def __init__(self, db: Database):
+        self.db = db
+
+    def add(self, to_address: str, subject: str, body: str, now) -> int:
+        with self.db.transaction():
+            return self.db.execute(
+                "INSERT INTO email_outbox(to_address, subject, body, created_at) VALUES (?, ?, ?, ?)",
+                (to_address, subject, body, to_text(now))).lastrowid
+
+    def mark(self, email_id: int, now, error: str | None = None) -> None:
+        with self.db.transaction():
+            self.db.execute("UPDATE email_outbox SET sent_at = ?, error = ? WHERE email_id = ?",
+                            (None if error else to_text(now), error, email_id))
+
+    def recent(self, limit: int = 50) -> list:
+        return [dict(r) for r in self.db.query(
+            "SELECT * FROM email_outbox ORDER BY created_at DESC, email_id DESC LIMIT ?", (limit,))]
