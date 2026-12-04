@@ -1,4 +1,4 @@
-"""Ask LearnSpace: turns a typed sentence into a room search.
+"""Ask Washington Space: turns a typed sentence into a room search.
 
 understand() tries an AI model first when one is set up (ANTHROPIC_API_KEY), then checks every value it
 returns. Anything missing or not believable is filled in by parse(), a built in reader that needs no

@@ -1,9 +1,9 @@
-"""The Ask LearnSpace model, trained on LearnSpace's own data.
+"""The Ask Washington Space model, trained on Washington Space's own data.
 
 What it learns from
     the room list: every room's name, number, type, building and department
     the booking rules and help text (the knowledge base below, built from config.Rules)
-    real chats: a sentence typed into Ask LearnSpace that ended in a booking
+    real chats: a sentence typed into Ask Washington Space that ended in a booking
 
 What it predicts
     intent    book a space, ask a question, or just chat (hello, thanks)
@@ -100,7 +100,7 @@ def knowledge(rules) -> list:
         ("Opening hours", f"In term time: {opening}. Hours are shorter in the vacation.",
          ["when does the library open", "opening hours", "what time do rooms close", "is it open on sunday",
           "how late can i book", "when do labs open", "what are the opening times"]),
-        ("Your data", "LearnSpace stores your ID, name, email, course, bookings and check ins. Only you and the "
+        ("Your data", "Washington Space stores your ID, name, email, course, bookings and check ins. Only you and the "
          "administrator see them, staff never see student records, and reports only show totals. Your details are "
          "removed one year after graduation. Download my data is on your profile page.",
          ["what data do you store", "who can see my bookings", "who can see my data", "is my data safe", "gdpr",

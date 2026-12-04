@@ -1,4 +1,4 @@
-"""Ask LearnSpace: book by typing a sentence.
+"""Ask Washington Space: book by typing a sentence.
 
 The sentence is turned into a search (type, people, day, times, place). The free rooms then come from
 the normal availability check, so the assistant can never offer a room that breaks a rule or clashes.

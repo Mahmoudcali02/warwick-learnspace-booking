@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Find a space · LearnSpace{% endblock %}
+{% block title %}Find a space · Washington Space{% endblock %}
 {% block content %}
 <div>
   <h1>Find an available space</h1>
@@ -9,7 +9,7 @@
 <form class="card askbox" method="post" action="{{ url_for('main.ask') }}">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <input type="hidden" name="back" value="/search">
-  <label for="ask-message"><strong>Ask LearnSpace</strong> <span class="foot">Type what you need, in your own words</span></label>
+  <label for="ask-message"><strong>Ask Washington Space</strong> <span class="foot">Type what you need, in your own words</span></label>
   <div class="chatbox">
     <input id="ask-message" name="message" maxlength="300" required placeholder="e.g. quiet room for 4 tomorrow 2 to 4">
     <button class="btn" type="submit">Ask</button>

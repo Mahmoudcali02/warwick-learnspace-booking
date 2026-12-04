@@ -1,4 +1,4 @@
-# LearnSpace
+# Washington Space
 
 A booking system for learning resources at the University of Warwick: study rooms, computer labs, lecture rooms, group spaces, equipment loans and support sessions.
 
@@ -6,7 +6,7 @@ WM9QF Programming for Artificial Intelligence, group project.
 
 ## Overview
 
-LearnSpace is one Flask web application with three layers and a SQLite database.
+Washington Space is one Flask web application with three layers and a SQLite database.
 
 | Part | Folder | What it does |
 | --- | --- | --- |
@@ -283,7 +283,7 @@ warwick-learnspace-booking/
 
 ## Development Process
 
-- Work is planned on the GitHub project board (Warwick-LearnSpace), with one issue per requirement
+- Work is planned on the GitHub project board (Warwick-Washington Space), with one issue per requirement
 - Each feature is built on its own branch and merged into `main` through a pull request
 - Features are written tests first: a failing test, then the code that makes it pass, then a commit
 - Stakeholder feedback from the mock interviews led to the three roles, the retention rule, the check in rules and the single sign on design.

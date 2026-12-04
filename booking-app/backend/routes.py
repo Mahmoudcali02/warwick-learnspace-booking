@@ -129,11 +129,12 @@ def profile():
     service = get_service()
     return render_template("profile.html", summary=service.profile_summary(user),
                            role_name=ROLE_NAMES.get(user.role, user.role), waitlist=service.my_waitlist(user),
-                           study=service.study_summary(user), friends=service.friends_board(user))
+                           study=service.study_summary(user) if user.role == "student" else None,
+                           friends=service.friends_board(user) if user.role == "student" else None)
 
 
 @bp.route("/profile/friends", methods=["POST"])
-@login_required
+@roles_required("student")
 def add_friend():
     try:
         flash(get_service().add_friend(current_user(), request.form.get("university_id", "")), "success")
@@ -143,14 +144,14 @@ def add_friend():
 
 
 @bp.route("/profile/friends/remove", methods=["POST"])
-@login_required
+@roles_required("student")
 def remove_friend():
     get_service().remove_friend(current_user(), request.form.get("university_id", ""))
     flash("Removed from your friends board.", "success")
     return redirect(url_for("main.profile") + "#friends")
 
 
-# Ask LearnSpace: a chat that floats on every page. The conversation lives in the signed session
+# Ask Washington Space: a chat that floats on every page. The conversation lives in the signed session
 # cookie, never in the database. After each message the person goes back to the page they were on.
 def _back(target: str | None) -> str:
     """Only a page on this site, never another website."""
@@ -231,21 +232,21 @@ def booking_calendar(booking_id):
     resource = ResourceRepository(get_db()).get(b.resource_id)
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     lines = [
-        "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//LearnSpace//Booking//EN", "CALSCALE:GREGORIAN", "METHOD:PUBLISH",
+        "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Washington Space//Booking//EN", "CALSCALE:GREGORIAN", "METHOD:PUBLISH",
         "BEGIN:VTIMEZONE", "TZID:Europe/London",
         "BEGIN:DAYLIGHT", "TZOFFSETFROM:+0000", "TZOFFSETTO:+0100", "TZNAME:BST", "DTSTART:19700329T010000",
         "RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU", "END:DAYLIGHT",
         "BEGIN:STANDARD", "TZOFFSETFROM:+0100", "TZOFFSETTO:+0000", "TZNAME:GMT", "DTSTART:19701025T020000",
         "RRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU", "END:STANDARD", "END:VTIMEZONE",
-        "BEGIN:VEVENT", f"UID:learnspace-booking-{b.booking_id}@{request.host.split(':')[0]}", f"DTSTAMP:{stamp}",
+        "BEGIN:VEVENT", f"UID:washingtonspace-booking-{b.booking_id}@{request.host.split(':')[0]}", f"DTSTAMP:{stamp}",
         f"DTSTART;TZID=Europe/London:{b.start_at:%Y%m%dT%H%M%S}", f"DTEND;TZID=Europe/London:{b.end_at:%Y%m%dT%H%M%S}",
-        f"SUMMARY:{_ics_text(b.resource_name + ' (LearnSpace)')}",
+        f"SUMMARY:{_ics_text(b.resource_name + ' (Washington Space)')}",
         f"LOCATION:{_ics_text(resource.location if resource else b.resource_name)}",
         f"DESCRIPTION:{_ics_text(f'Booking #{b.booking_id}: {b.reason}. Scan the QR code on the door within 15 minutes of the start to check in.')}",
-        "BEGIN:VALARM", "TRIGGER:-PT30M", "ACTION:DISPLAY", "DESCRIPTION:LearnSpace booking in 30 minutes", "END:VALARM",
+        "BEGIN:VALARM", "TRIGGER:-PT30M", "ACTION:DISPLAY", "DESCRIPTION:Washington Space booking in 30 minutes", "END:VALARM",
         "END:VEVENT", "END:VCALENDAR"]
     return Response("\r\n".join(lines) + "\r\n", mimetype="text/calendar", headers={
-        "Content-Disposition": f"attachment; filename=learnspace_booking_{b.booking_id}.ics"})
+        "Content-Disposition": f"attachment; filename=washingtonspace_booking_{b.booking_id}.ics"})
 
 
 @bp.route("/profile/my-data.csv")
@@ -273,7 +274,7 @@ def my_data():
         w.writerow([b.booking_id, b.resource_name, f"{b.start_at:%Y-%m-%d %H:%M}", f"{b.end_at:%Y-%m-%d %H:%M}",
                     b.reason, b.status, b.notes])
     return Response(out.getvalue(), mimetype="text/csv", headers={
-        "Content-Disposition": f"attachment; filename=my_learnspace_data_{now():%Y%m%d}.csv",
+        "Content-Disposition": f"attachment; filename=my_washingtonspace_data_{now():%Y%m%d}.csv",
         "Cache-Control": "no-store"})
 
 
@@ -716,11 +717,11 @@ def export(fmt):
     stamp = f"{start:%Y%m%d}_{end:%Y%m%d}"
     if fmt == "csv":
         return Response(an.to_csv(tables), mimetype="text/csv",
-                        headers={"Content-Disposition": f"attachment; filename=learnspace_report_{stamp}.csv"})
+                        headers={"Content-Disposition": f"attachment; filename=washingtonspace_report_{stamp}.csv"})
     if fmt == "xlsx":
         return Response(an.to_excel(tables),
                         mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                        headers={"Content-Disposition": f"attachment; filename=learnspace_report_{stamp}.xlsx"})
+                        headers={"Content-Disposition": f"attachment; filename=washingtonspace_report_{stamp}.xlsx"})
     abort(404)
 
 

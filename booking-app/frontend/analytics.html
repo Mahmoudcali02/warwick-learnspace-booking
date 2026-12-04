@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Analytics · LearnSpace{% endblock %}
+{% block title %}Analytics · Washington Space{% endblock %}
 {% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='analytics.css') }}">{% endblock %}
 {% set arrow = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M7 17 17 7M8 7h9v9"/></svg>' %}
 {% block content %}
@@ -253,7 +253,7 @@
 <section class="card model-card" aria-labelledby="model-h">
   <div class="spread">
     <div>
-      <h2 id="model-h">Ask LearnSpace model</h2>
+      <h2 id="model-h">Ask Washington Space model</h2>
       <p class="foot" style="margin:0">Trained on this system's own rooms, rules and help text, and on {{ model.learned_from_chats }} real chat{{ '' if model.learned_from_chats == 1 else 's' }} that ended in a booking. It retrains by itself whenever these change. Last trained {{ model.trained_at }}.</p>
     </div>
   </div>

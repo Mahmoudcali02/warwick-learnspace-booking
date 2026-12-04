@@ -96,7 +96,7 @@ def init_app(app) -> None:
 
     @app.context_processor
     def floating_chat():
-        """Ask LearnSpace on every page: the conversation so far and the rooms for the latest request.
+        """Ask Washington Space on every page: the conversation so far and the rooms for the latest request.
         The rooms are worked out again on each page, so they are never out of date."""
         user = current_user() if request.endpoint and request.endpoint != "static" else None
         if not user or user.role not in BOOKER_ROLES:

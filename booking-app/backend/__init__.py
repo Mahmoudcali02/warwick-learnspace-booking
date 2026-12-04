@@ -1,4 +1,4 @@
-"""LearnSpace: Flask application factory."""
+"""Washington Space: Flask application factory."""
 from datetime import datetime
 from pathlib import Path
 

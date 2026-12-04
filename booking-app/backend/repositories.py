@@ -524,7 +524,7 @@ class FriendRepository:
 
 
 class ChatExampleRepository:
-    """Sentences from real chats that ended in a booking, for the Ask LearnSpace model to learn from."""
+    """Sentences from real chats that ended in a booking, for the Ask Washington Space model to learn from."""
 
     def __init__(self, db: Database):
         self.db = db
