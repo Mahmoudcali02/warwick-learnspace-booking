@@ -1,5 +1,7 @@
 """Page routes. Each view reads the request, calls the service layer and renders a template."""
 import calendar
+import csv
+import io
 from datetime import date, datetime, timedelta
 
 from flask import Blueprint, Response, abort, current_app, flash, redirect, render_template, request, url_for
@@ -113,6 +115,47 @@ def _student_dashboard(user) -> dict:
         no_shows=counts["No show"], flag_limit=service.rules.no_show_flag_limit, today=today)
 
 
+ROLE_NAMES = {"student": "Student", "staff": "Staff", "admin": "Administrator"}
+
+
+@bp.route("/profile")
+@login_required
+def profile():
+    user = current_user()
+    return render_template("profile.html", summary=get_service().profile_summary(user),
+                           role_name=ROLE_NAMES.get(user.role, user.role),
+                           waitlist=get_service().my_waitlist(user))
+
+
+@bp.route("/profile/my-data.csv")
+@login_required
+def my_data():
+    """Everything the system holds about the signed in person (UK GDPR right of access)."""
+    user, service = current_user(), get_service()
+    summary = service.profile_summary(user)
+    out = io.StringIO()
+    w = csv.writer(out, lineterminator="\n")
+    for field, value in (("University ID", user.university_id), ("Name", user.full_name), ("Email", user.email),
+                         ("Role", ROLE_NAMES.get(user.role, user.role)), ("Course", user.course or ""),
+                         ("Department", user.department or ""),
+                         ("Graduation date", summary["graduated_on"] or "Not set"),
+                         ("Personal details removed on", summary["removal_on"] or "One year after graduation")):
+        w.writerow([field, value])
+    w.writerow([])
+    w.writerow(["Waiting for", "Start", "End", "Place in queue"])
+    for e in service.my_waitlist(user):
+        w.writerow([e["resource_name"], f"{e['start_at']:%Y-%m-%d %H:%M}", f"{e['end_at']:%Y-%m-%d %H:%M}",
+                    e["position"]])
+    w.writerow([])
+    w.writerow(["Booking", "Resource", "Start", "End", "Reason", "Status", "Notes"])
+    for b in service.my_bookings(user):
+        w.writerow([b.booking_id, b.resource_name, f"{b.start_at:%Y-%m-%d %H:%M}", f"{b.end_at:%Y-%m-%d %H:%M}",
+                    b.reason, b.status, b.notes])
+    return Response(out.getvalue(), mimetype="text/csv", headers={
+        "Content-Disposition": f"attachment; filename=my_learnspace_data_{now():%Y%m%d}.csv",
+        "Cache-Control": "no-store"})
+
+
 @bp.route("/search")
 @login_required
 def search():
@@ -180,6 +223,7 @@ def _form_context(resource_id, day, start, end, reason, notes, errors=None,
     return dict(resource=resource, resources=resources, day=day, start=start,
                 end=end, reason=reason, notes=notes, errors=errors or [], booking=booking, reasons=REASONS, timeline=timeline,
                 can_wait=booking is None and only_a_clash(errors or []),
+                day_label=start_dt.strftime("%a %d %b") if start_dt else day,
                 status=status, statuses=allowed_statuses(current_user()), history=history or [])
 
 
@@ -192,7 +236,7 @@ def new_booking():
     start, end = src.get("start", "10:00"), src.get("end", "12:00")
     reason, notes = src.get("reason", REASONS[0]), src.get("notes", "")[:300]
     errors = []
-    if request.method == "POST":
+    if request.method == "POST" and request.form.get("action") != "check":     # check only redraws the timeline
         start_dt, end_dt = parse_dt(day, start), parse_dt(day, end)
         if not resource_id:
             errors.append("Please choose a resource.")
@@ -242,6 +286,10 @@ def edit_booking(booking_id):
     reason, notes, status = f.get("reason", ""), f.get("notes", "")[:300], f.get("status", booking.status)
     start_dt, end_dt = parse_dt(day, start), parse_dt(day, end)
     errors = []
+    if f.get("action") == "check":                  # only redraw the timeline for the chosen day
+        return render_template("booking_form.html", **_form_context(
+            resource_id, day, start, end, reason, notes, booking=booking, status=status,
+            history=_history(booking_id)))
     if start_dt is None or end_dt is None:
         errors.append("Please enter a valid date and times.")
     if reason not in REASONS:

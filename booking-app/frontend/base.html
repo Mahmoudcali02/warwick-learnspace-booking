@@ -42,8 +42,7 @@
   <div class="who">
     <a class="round pink" href="{{ url_for('main.search') }}" title="Book a space"><span aria-hidden="true">+</span><span class="sr-only">Book a space</span></a>
     {% if user.role != 'student' %}<span class="role {{ user.role }}">{{ user.role }}</span>{% endif %}
-    <span class="avatar {{ user.role }}" title="{{ user.full_name }}" aria-hidden="true">{{ user.full_name.split()|map('first')|join('')|upper }}</span>
-    <span class="sr-only">Signed in as {{ user.full_name }}</span>
+    <a class="avatar {{ user.role }}" href="{{ url_for('main.profile') }}" title="Your profile" {% if request.endpoint == 'main.profile' %}aria-current="page"{% endif %}><span aria-hidden="true">{{ user.full_name.split()|map('first')|join('')|upper }}</span><span class="sr-only">Your profile, signed in as {{ user.full_name }}</span></a>
     <form method="post" action="{{ url_for('auth.logout') }}">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <button class="linkbtn" type="submit">Sign out</button>

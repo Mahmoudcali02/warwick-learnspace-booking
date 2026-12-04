@@ -61,6 +61,7 @@ class Database:
     def init_schema(self) -> None:
         """Create the tables and fill the lookup tables. Safe to run more than once."""
         self.conn.executescript(SCHEMA_PATH.read_text(encoding="utf-8"))
+        self._add_missing_columns()
         with self.transaction():
             self.conn.executemany("INSERT OR IGNORE INTO roles(name) VALUES (?)",
                                   [(r,) for r in ROLES])
@@ -71,6 +72,18 @@ class Database:
             self.conn.executemany(
                 "INSERT OR IGNORE INTO booking_statuses(name, holds_slot) VALUES (?, ?)",
                 [(s, 1 if s == STATUS_CONFIRMED else 0) for s in STATUSES])
+
+    # columns added after the first release. CREATE TABLE IF NOT EXISTS skips a table that already
+    # exists, so an older database gets these added here instead of losing its bookings.
+    NEW_COLUMNS = {"waitlist": [("notified_at", "TEXT")]}
+
+    def _add_missing_columns(self) -> None:
+        for table, columns in self.NEW_COLUMNS.items():
+            have = {row[1] for row in self.query(f"PRAGMA table_info({table})")}
+            for name, kind in columns:
+                if name not in have:
+                    self.execute(f"ALTER TABLE {table} ADD COLUMN {name} {kind}")
+        self.conn.commit()
 
     def lookup_id(self, table: str, name: str) -> int:
         """Return the id for a name in a lookup table, for example a status name."""

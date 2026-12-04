@@ -336,6 +336,26 @@ class BookingService:
             self.audit.record(actor.user_id, "delete", booking_id, "", now)
             self.handed_over = self.hand_over(current, now) if current.status == CONFIRMED else []
 
+    # profile
+    def profile_summary(self, user: User) -> dict:
+        """The person's own booking record and when their personal details will be removed."""
+        mine, now = self.bookings.search(user_id=user.user_id), self.clock()
+        counts = {s: sum(1 for b in mine if b.status == s) for s in STATUSES}
+        finished = counts["Completed"] + counts["No show"]
+        graduated_on = self.users.graduated_on(user.user_id)
+        return {
+            "total": len(mine), "counts": counts,
+            "upcoming_hours": sum(b.hours for b in mine if b.status == CONFIRMED and b.start_at >= now),
+            "attendance": round(counts["Completed"] / finished * 100) if finished else None,
+            "no_shows": counts["No show"], "flag_limit": self.rules.no_show_flag_limit,
+            "graduated_on": graduated_on,
+            "removal_on": graduated_on + timedelta(days=self.rules.retention_days) if graduated_on else None,
+        }
+
+    def my_bookings(self, user: User) -> list:
+        """Only this person's own bookings, even for the administrator. Used for Download my data."""
+        return self.bookings.search(user_id=user.user_id)
+
     # waitlist
     def join_waitlist(self, actor: User, resource_id: int, start: datetime, end: datetime, reason: str) -> int:
         """Wait for a slot that is taken. Every other booking rule must already pass, so the slot

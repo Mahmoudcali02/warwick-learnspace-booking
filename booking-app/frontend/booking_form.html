@@ -15,7 +15,10 @@
         {% for r in resources %}<option value="{{ r.resource_id }}" {% if resource and r.resource_id == resource.resource_id %}selected{% endif %}>{{ r.name }} ({{ r.type_name }})</option>{% endfor %}
       </select>
     </label>
-    <label>Date <input type="date" name="date" value="{{ day }}" required></label>
+    <div class="datecheck">
+      <label>Date <input type="date" name="date" value="{{ day }}" required></label>
+      <button class="btn ghost" type="submit" name="action" value="check" formnovalidate>Check availability</button>
+    </div>
     <label>Reason for booking
       <select name="reason">{% for r in reasons %}<option {% if r == reason %}selected{% endif %}>{{ r }}</option>{% endfor %}</select>
     </label>
@@ -49,7 +52,8 @@
   <aside class="side" aria-label="Day timeline">
     {% if timeline %}
     <div class="card">
-      <h2>{{ resource.name }} on {{ day }}</h2>
+      <h2>{{ resource.name }} on {{ day_label }}</h2>
+      <p class="foot" style="margin:0 0 8px">Changed the date or room? Press Check availability to update this timeline.</p>
       <ol class="timeline">
         {% for t in timeline %}
         {% set kind = 'clash' if (t.mine and not t.free) else ('mine' if t.mine else ('free' if t.free else 'booked')) %}

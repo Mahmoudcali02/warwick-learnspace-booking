@@ -1,5 +1,5 @@
 """Data access layer. Every SQL statement in the app lives here, always with ? placeholders."""
-from datetime import datetime
+from datetime import date, datetime
 
 from werkzeug.security import generate_password_hash
 
@@ -82,6 +82,11 @@ class UserRepository:
 
     def by_university_id(self, university_id: str) -> User | None:
         return self._select("u.university_id = ?", (university_id,))
+
+    def graduated_on(self, user_id: int):
+        """The graduation date as a date, or None when it has not been set."""
+        row = self.db.one("SELECT graduated_on FROM users WHERE user_id = ?", (user_id,))
+        return date.fromisoformat(row[0]) if row and row[0] else None
 
     def set_graduated(self, user_id: int, on) -> None:
         """Set the graduation date, or clear it with None."""

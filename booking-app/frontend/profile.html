@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% block title %}Your profile · LearnSpace{% endblock %}
+{% block content %}
+<div class="spread">
+  <div class="profile-head">
+    <span class="avatar big {{ user.role }}" aria-hidden="true">{{ user.full_name.split()|map('first')|join('')|upper }}</span>
+    <div>
+      <h1>{{ user.full_name }}</h1>
+      <p class="lead">{{ role_name }}{% if user.course %} · {{ user.course }}{% endif %}{% if user.department %} · {{ user.department }}{% endif %}</p>
+    </div>
+  </div>
+  <a class="btn" href="{{ url_for('main.search') }}">Book a space</a>
+</div>
+
+<section class="kpis" aria-label="Your booking record">
+  <div class="card kpi"><p class="l">Bookings made</p><p class="v">{{ summary.total }}</p><p class="n">{{ summary.counts['Cancelled'] }} cancelled</p></div>
+  <div class="card kpi"><p class="l">Hours coming up</p><p class="v">{{ '%g'|format(summary.upcoming_hours) }}</p><p class="n">{{ summary.counts['Confirmed'] }} confirmed booking{{ 's' if summary.counts['Confirmed'] != 1 }}</p></div>
+  <div class="card kpi"><p class="l">Attendance</p><p class="v">{{ '%d%%'|format(summary.attendance) if summary.attendance is not none else 'None yet' }}</p><p class="n">Card taps on finished bookings</p></div>
+  <div class="card kpi"><p class="l">Missed bookings</p><p class="v">{{ summary.no_shows }}</p><p class="n">Flagged for review after {{ summary.flag_limit }}</p></div>
+</section>
+
+<div class="row">
+  <section class="card grow" aria-labelledby="details-h">
+    <h2 id="details-h">Your details</h2>
+    <dl class="details">
+      <dt>Name</dt><dd>{{ user.full_name }}</dd>
+      <dt>University ID</dt><dd class="mono">{{ user.university_id }}</dd>
+      <dt>Email</dt><dd>{{ user.email }}</dd>
+      <dt>Role</dt><dd>{{ role_name }}</dd>
+      {% if user.course %}<dt>Course</dt><dd>{{ user.course }}</dd>{% endif %}
+      {% if user.department %}<dt>Department</dt><dd>{{ user.department }}</dd>{% endif %}
+      {% if user.role == 'student' %}
+      <dt>Graduation date</dt><dd>{{ summary.graduated_on.strftime('%d %B %Y') if summary.graduated_on else 'Not set' }}</dd>
+      {% endif %}
+    </dl>
+    <p class="foot" style="margin:14px 0 0">These details come from the university record. Once Warwick single sign on is connected, you will sign in with your university login and any changes are made there.</p>
+    {% if waitlist %}
+    <h2 style="margin-top:22px">Waiting for a space</h2>
+    <ul class="list">
+      {% for w in waitlist %}<li><span>{{ w.resource_name }}, {{ w.start_at.strftime('%a %d %b, %H:%M') }} to {{ w.end_at.strftime('%H:%M') }}</span><span>number {{ w.position }}</span></li>{% endfor %}
+    </ul>
+    {% endif %}
+  </section>
+
+  <aside class="side">
+    <section class="card" aria-labelledby="data-h">
+      <h2 id="data-h">Your data</h2>
+      <ul class="list" style="font-size:14px">
+        <li><span><strong>What is stored</strong><br>Your ID, name, email, course, bookings and card taps.</span></li>
+        <li><span><strong>Who sees it</strong><br>You and the administrator. Staff never see student records, and reports only show totals.</span></li>
+        <li><span><strong>When it is removed</strong><br>
+          {% if summary.removal_on %}Your personal details will be removed on {{ summary.removal_on.strftime('%d %B %Y') }}, one year after graduation. Your bookings stay as anonymous totals for planning.
+          {% elif user.role == 'student' %}No graduation date is set yet. Personal details are removed one year after graduation.
+          {% else %}Staff details are kept while you work at the university.{% endif %}</span></li>
+      </ul>
+      <a class="btn ghost" href="{{ url_for('main.my_data') }}" style="margin-top:14px">Download my data</a>
+      <p class="foot" style="margin:8px 0 0">A spreadsheet of everything above and every booking you have made.</p>
+    </section>
+  </aside>
+</div>
+{% endblock %}
