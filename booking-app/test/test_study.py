@@ -97,3 +97,12 @@ def test_removing_a_friend_hides_you_both(world):
     service.add_friend(world["get"]("student2"), "u2100001")
     service.remove_friend(world["get"]("student"), "u2100002")
     assert board(world) == [("Student One", 0)] and board(world, "student2") == [("Student Two", 0)]
+
+
+def test_booked_hours_this_month_are_shown_beside_studied_hours(world):
+    """Upcoming and missed bookings are booked hours. Only checked in ones are studied hours."""
+    studied(world, "student", "2026-11-17", "10:00", "12:00")                       # studied 2
+    studied(world, "student", "2026-11-18", "10:00", "11:00", check_in=False)       # missed 1
+    world["service"].create(world["get"]("student"), make(world, day="2026-11-27", start="14:00", end="16:00"))
+    s = summary(world)
+    assert s["hours_month"] == 2 and s["booked_hours_month"] == 5

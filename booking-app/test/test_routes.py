@@ -2,6 +2,7 @@
 import re
 import shutil
 from datetime import date, datetime
+from urllib.parse import parse_qsl
 
 import pytest
 
@@ -544,22 +545,71 @@ def test_free_now_page(client):
 
 
 # Ask LearnSpace, study summary and calendar
-def test_ask_learnspace_answers_with_free_rooms_to_book(client):
+def chat(client, message, back="/bookings"):
+    return client.post("/ask", data={"message": message, "back": back, "csrf_token": token(client, "/bookings")})
+
+
+def test_the_chat_floats_on_every_page_and_answers_where_you_are(client):
     login(client, "u2100001")
-    page = client.post("/ask", data={"message": f"quiet room for 4 on {DEMO_DAY} 2 to 4",
-                                     "csrf_token": token(client, "/ask")}, follow_redirects=True).get_data(as_text=True)
+    page = client.get("/bookings").get_data(as_text=True)
+    assert 'id="ask-chat"' in page and 'class="chat-fab"' in page and 'name="back" value="/bookings"' in page
+    response = chat(client, f"quiet room for 4 on {DEMO_DAY} 2 to 4")
+    assert response.headers["Location"].endswith("/bookings#ask-chat")                  # stays on your page
+    page = client.get("/bookings").get_data(as_text=True)
     assert "quiet room for 4" in page and "free for 4" in page
-    assert re.search(r'href="/bookings/new\?resource_id=\d+&amp;date=' + DEMO_DAY + '&amp;start=14:00&amp;end=16:00', page)
-    page = client.post("/ask", data={"message": "what about 4 to 6?", "csrf_token": token(client, "/ask")},
-                       follow_redirects=True).get_data(as_text=True)
+    assert re.search(r'href="/bookings/new\?resource_id=\d+&amp;date=' + DEMO_DAY +
+                     '&amp;start=14:00&amp;end=16:00&amp;from_chat=1"', page)
+    chat(client, "what about 4 to 6?")
+    page = client.get("/bookings").get_data(as_text=True)
     assert "16:00 to 18:00" in page and "what about 4 to 6?" in page                   # remembers the rest
-    page = client.post("/ask/clear", data={"csrf_token": token(client, "/ask")}, follow_redirects=True)
-    assert "what about 4 to 6?" not in page.get_data(as_text=True)
+    client.post("/ask/clear", data={"back": "/bookings", "csrf_token": token(client, "/bookings")})
+    assert "what about 4 to 6?" not in client.get("/bookings").get_data(as_text=True)
+
+
+def test_the_chat_answers_questions_from_the_rules(client):
+    login(client, "u2100001")
+    chat(client, "how long can I book for?")
+    assert "2 hours" in client.get("/bookings").get_data(as_text=True)
+
+
+def test_the_chat_only_returns_to_pages_on_this_site(client):
+    login(client, "u2100001")
+    response = chat(client, "hello", back="https://example.com/steal")
+    assert response.headers["Location"].endswith("/#ask-chat")
+
+
+def test_the_old_ask_page_opens_the_floating_chat(client):
+    login(client, "u2100001")
+    response = client.get("/ask")
+    assert response.status_code == 302 and response.headers["Location"].endswith("#ask-chat")
 
 
 def test_find_a_space_has_the_ask_box(client):
     login(client, "u2100001")
-    assert 'action="/ask"' in client.get("/search").get_data(as_text=True)
+    page = client.get("/search").get_data(as_text=True)
+    assert 'action="/ask"' in page and 'name="back" value="/search"' in page
+
+
+def test_booking_from_the_chat_teaches_the_model(client):
+    login(client, "u2100001")
+    chat(client, f"the comfy one by the window on {DEMO_DAY} 2 to 4")
+    page = client.get("/bookings").get_data(as_text=True)
+    link = re.search(r'href="(/bookings/new\?[^"]*from_chat=1)"', page).group(1).replace("&amp;", "&")
+    form = client.get(link).get_data(as_text=True)
+    assert 'name="from_chat" value="1"' in form
+    values = {k: v for k, v in parse_qsl(link.split("?", 1)[1]) if k in ("resource_id", "date", "start", "end")}
+    client.post("/bookings/new", data={**values, "reason": "Individual study", "notes": "", "from_chat": "1",
+                                        "csrf_token": token(client, link)})
+    db = Database(client.application.config["BOOKING_SETTINGS"].database)
+    learned = db.query("SELECT text FROM chat_examples")
+    db.close()
+    assert [row[0] for row in learned] == [f"the comfy one by the window on {DEMO_DAY} 2 to 4"]
+
+
+def test_admin_sees_how_accurate_the_chat_model_is(client):
+    login(client, "admin01")
+    page = client.get("/analytics").get_data(as_text=True)
+    assert "Ask LearnSpace model" in page and "sentences it never saw" in page
 
 
 def test_profile_shows_the_study_summary_and_friends(client):
