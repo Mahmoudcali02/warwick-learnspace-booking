@@ -492,3 +492,32 @@ class OutboxRepository:
     def recent(self, limit: int = 50) -> list:
         return [dict(r) for r in self.db.query(
             "SELECT * FROM email_outbox ORDER BY created_at DESC, email_id DESC LIMIT ?", (limit,))]
+
+
+class FriendRepository:
+    """Who each person has added to their friends board."""
+
+    def __init__(self, db: Database):
+        self.db = db
+
+    def add(self, user_id: int, friend_uid: str, now) -> None:
+        with self.db.transaction():
+            self.db.execute("INSERT OR IGNORE INTO study_friends(user_id, friend_uid, added_at) VALUES (?, ?, ?)",
+                            (user_id, friend_uid, to_text(now)))
+
+    def remove(self, user_id: int, friend_uid: str) -> None:
+        with self.db.transaction():
+            self.db.execute("DELETE FROM study_friends WHERE user_id = ? AND friend_uid = ?", (user_id, friend_uid))
+
+    def added_by(self, user_id: int) -> list:
+        return [r[0] for r in self.db.query(
+            "SELECT friend_uid FROM study_friends WHERE user_id = ? ORDER BY added_at", (user_id,))]
+
+    def mutual(self, user_id: int) -> list:
+        """User ids of people this person added who also added them back."""
+        return [r[0] for r in self.db.query(
+            "SELECT u.user_id FROM study_friends mine "
+            "JOIN users u ON u.university_id = mine.friend_uid "
+            "JOIN users me ON me.user_id = mine.user_id "
+            "JOIN study_friends theirs ON theirs.user_id = u.user_id AND theirs.friend_uid = me.university_id "
+            "WHERE mine.user_id = ?", (user_id,))]

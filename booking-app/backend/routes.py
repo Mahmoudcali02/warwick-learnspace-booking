@@ -4,9 +4,10 @@ import csv
 import hashlib
 import hmac
 import io
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 
-from flask import Blueprint, Response, abort, current_app, flash, redirect, render_template, request, url_for
+from flask import (Blueprint, Response, abort, current_app, flash, redirect, render_template, request, session,
+                   url_for)
 
 from . import analytics as an
 from . import charts
@@ -124,9 +125,101 @@ ROLE_NAMES = {"student": "Student", "staff": "Staff", "admin": "Administrator"}
 @login_required
 def profile():
     user = current_user()
-    return render_template("profile.html", summary=get_service().profile_summary(user),
-                           role_name=ROLE_NAMES.get(user.role, user.role),
-                           waitlist=get_service().my_waitlist(user))
+    service = get_service()
+    return render_template("profile.html", summary=service.profile_summary(user),
+                           role_name=ROLE_NAMES.get(user.role, user.role), waitlist=service.my_waitlist(user),
+                           study=service.study_summary(user), friends=service.friends_board(user))
+
+
+@bp.route("/profile/friends", methods=["POST"])
+@login_required
+def add_friend():
+    try:
+        flash(get_service().add_friend(current_user(), request.form.get("university_id", "")), "success")
+    except InvalidInput as err:
+        flash(" ".join(err.messages), "error")
+    return redirect(url_for("main.profile") + "#friends")
+
+
+@bp.route("/profile/friends/remove", methods=["POST"])
+@login_required
+def remove_friend():
+    get_service().remove_friend(current_user(), request.form.get("university_id", ""))
+    flash("Removed from your friends board.", "success")
+    return redirect(url_for("main.profile") + "#friends")
+
+
+# Ask LearnSpace: the conversation lives in the signed session cookie, never in the database
+def _save_criteria(criteria: dict) -> dict:
+    return {k: (v.isoformat() if hasattr(v, "isoformat") else v) for k, v in criteria.items()}
+
+
+def _load_criteria(saved: dict) -> dict:
+    loaded = dict(saved or {})
+    for key, kind in (("day", date), ("start", datetime), ("end", datetime)):
+        if key in loaded and isinstance(loaded[key], str):
+            loaded[key] = date.fromisoformat(loaded[key]) if kind is date else \
+                datetime.strptime(loaded[key][:5], "%H:%M").time()
+    return loaded
+
+
+@bp.route("/ask", methods=["GET", "POST"])
+@roles_required(*BOOKER_ROLES)
+def ask():
+    chat = session.get("ask", {"turns": [], "criteria": {}})
+    if request.method == "POST":
+        message = request.form.get("message", "").strip()[:300]
+        if message:
+            answer = get_service().ask(current_user(), message, _load_criteria(chat["criteria"]))
+            chat["turns"] = (chat["turns"] + [["you", message], ["bot", answer["reply"]]])[-12:]
+            chat["criteria"] = _save_criteria(answer["criteria"])
+            session["ask"] = chat
+        return redirect(url_for("main.ask") + "#latest")
+    answer = None
+    if chat["turns"]:          # the rooms are worked out again now, so they are never out of date
+        answer = get_service().ask(current_user(), "", _load_criteria(chat["criteria"]))
+    return render_template("ask.html", turns=chat["turns"], answer=answer)
+
+
+@bp.route("/ask/clear", methods=["POST"])
+@roles_required(*BOOKER_ROLES)
+def clear_ask():
+    session.pop("ask", None)
+    return redirect(url_for("main.ask"))
+
+
+# calendar file for one booking (works with Google, Outlook and Apple calendars)
+def _ics_text(value: str) -> str:
+    return value.replace("\\", "\\\\").replace(";", "\\;").replace(",", "\\,").replace("\n", "\\n")
+
+
+@bp.route("/bookings/<int:booking_id>/calendar.ics")
+@login_required
+def booking_calendar(booking_id):
+    try:
+        b = get_service().get_for(current_user(), booking_id)
+    except KeyError:
+        abort(404)
+    except PermissionDenied:
+        abort(403)
+    resource = ResourceRepository(get_db()).get(b.resource_id)
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    lines = [
+        "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//LearnSpace//Booking//EN", "CALSCALE:GREGORIAN", "METHOD:PUBLISH",
+        "BEGIN:VTIMEZONE", "TZID:Europe/London",
+        "BEGIN:DAYLIGHT", "TZOFFSETFROM:+0000", "TZOFFSETTO:+0100", "TZNAME:BST", "DTSTART:19700329T010000",
+        "RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU", "END:DAYLIGHT",
+        "BEGIN:STANDARD", "TZOFFSETFROM:+0100", "TZOFFSETTO:+0000", "TZNAME:GMT", "DTSTART:19701025T020000",
+        "RRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU", "END:STANDARD", "END:VTIMEZONE",
+        "BEGIN:VEVENT", f"UID:learnspace-booking-{b.booking_id}@{request.host.split(':')[0]}", f"DTSTAMP:{stamp}",
+        f"DTSTART;TZID=Europe/London:{b.start_at:%Y%m%dT%H%M%S}", f"DTEND;TZID=Europe/London:{b.end_at:%Y%m%dT%H%M%S}",
+        f"SUMMARY:{_ics_text(b.resource_name + ' (LearnSpace)')}",
+        f"LOCATION:{_ics_text(resource.location if resource else b.resource_name)}",
+        f"DESCRIPTION:{_ics_text(f'Booking #{b.booking_id}: {b.reason}. Scan the QR code on the door within 15 minutes of the start to check in.')}",
+        "BEGIN:VALARM", "TRIGGER:-PT30M", "ACTION:DISPLAY", "DESCRIPTION:LearnSpace booking in 30 minutes", "END:VALARM",
+        "END:VEVENT", "END:VCALENDAR"]
+    return Response("\r\n".join(lines) + "\r\n", mimetype="text/calendar", headers={
+        "Content-Disposition": f"attachment; filename=learnspace_booking_{b.booking_id}.ics"})
 
 
 @bp.route("/profile/my-data.csv")

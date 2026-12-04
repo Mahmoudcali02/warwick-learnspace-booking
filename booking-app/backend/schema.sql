@@ -131,3 +131,13 @@ CREATE TABLE IF NOT EXISTS email_outbox (
     sent_at     TEXT,
     error       TEXT
 );
+
+-- Study friends. A row means user_id added the person with that university ID. Two people only see
+-- each other on the friends board when both rows exist. The ID is kept as typed, so adding someone
+-- never reveals whether that ID belongs to a real person.
+CREATE TABLE IF NOT EXISTS study_friends (
+    user_id     INTEGER NOT NULL REFERENCES users(user_id),
+    friend_uid  TEXT NOT NULL,
+    added_at    TEXT NOT NULL,
+    PRIMARY KEY (user_id, friend_uid)
+);

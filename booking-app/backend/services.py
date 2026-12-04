@@ -9,7 +9,7 @@ from typing import Callable
 from .config import AUDIENCES, RESOURCE_TYPES, STATUSES, Rules
 from .models import Booking, Resource, User
 from .repositories import (AuditRepository, BookingRepository, ReferenceRepository, ResourceRepository,
-                           OutboxRepository, UserRepository, WaitlistRepository)
+                           FriendRepository, OutboxRepository, UserRepository, WaitlistRepository)
 
 CONFIRMED, CANCELLED = "Confirmed", "Cancelled"
 ADMIN = "admin"
@@ -229,6 +229,7 @@ class BookingService:
         self.term = term                     # (first day, last day) of term. None means always term time.
         self.waitlist = WaitlistRepository(bookings.db)
         self.outbox = OutboxRepository(bookings.db)
+        self.friends = FriendRepository(bookings.db)
         self.handed_over = []                # waitlist offers the last change made
         self.site_url = ""                   # start of the links in emails, set from the request
         self.mailer = None                   # sends an email when a mail server is set up (mail.py)
@@ -362,6 +363,65 @@ class BookingService:
             "graduated_on": graduated_on,
             "removal_on": graduated_on + timedelta(days=self.rules.retention_days) if graduated_on else None,
         }
+
+    # study summary and friends board
+    def study_summary(self, user: User) -> dict:
+        """Hours studied, when, where and the weekly streak. Only bookings the person checked in to
+        count (they end as Completed), so booking a room and not turning up adds nothing."""
+        done = self.bookings.search(status="Completed", user_id=user.user_id)
+        now = self.clock()
+        this_month = [b for b in done if (b.start_at.year, b.start_at.month) == (now.year, now.month)]
+        last = (now.replace(day=1) - timedelta(days=1))
+        last_month = [b for b in done if (b.start_at.year, b.start_at.month) == (last.year, last.month)]
+        when, where = {}, {}
+        for b in done:
+            part = "morning" if b.start_at.hour < 12 else "afternoon" if b.start_at.hour < 17 else "evening"
+            key = f"{b.start_at:%A} {part}s"
+            when[key] = when.get(key, 0) + b.hours
+            where[b.resource_name] = where.get(b.resource_name, 0) + b.hours
+        monday = lambda moment: (moment - timedelta(days=moment.weekday())).date()
+        weeks = {monday(b.start_at) for b in done}
+        week = monday(now) if monday(now) in weeks else monday(now) - timedelta(days=7)
+        streak = 0
+        while week in weeks:
+            streak, week = streak + 1, week - timedelta(days=7)
+        best = run = 0
+        for w in sorted(weeks):
+            run = run + 1 if w - timedelta(days=7) in weeks else 1
+            best = max(best, run)
+        return {
+            "hours_month": sum(b.hours for b in this_month), "sessions_month": len(this_month),
+            "hours_last_month": sum(b.hours for b in last_month), "hours_total": sum(b.hours for b in done),
+            "usually": max(when, key=when.get) if when else None,
+            "favourite_room": max(where, key=where.get) if where else None,
+            "streak_weeks": streak, "best_streak": best, "month_name": f"{now:%B}",
+        }
+
+    def add_friend(self, user: User, university_id: str) -> str:
+        """Saves the ID as typed. The same answer is given whether or not the ID exists."""
+        friend = (university_id or "").strip().lower()[:20]
+        if not friend:
+            raise InvalidInput(["Please enter a university ID."])
+        if friend == user.university_id.lower():
+            raise InvalidInput(["That is your own ID."])
+        self.friends.add(user.user_id, friend, self.clock())
+        return "Saved. They will appear on your board once they add you back."
+
+    def remove_friend(self, user: User, university_id: str) -> None:
+        self.friends.remove(user.user_id, (university_id or "").strip().lower())
+
+    def friends_board(self, user: User) -> dict:
+        """You and the friends who added you back, most hours this month first."""
+        people = [user] + [self.users.get(uid) for uid in self.friends.mutual(user.user_id)]
+        board = []
+        for person in people:
+            s = self.study_summary(person)
+            board.append({"name": person.full_name, "university_id": person.university_id, "is_me": person is user,
+                          "hours_month": s["hours_month"], "streak_weeks": s["streak_weeks"]})
+        board.sort(key=lambda row: (-row["hours_month"], -row["streak_weeks"], row["name"]))
+        friends = {p.university_id.lower() for p in people[1:]}
+        return {"board": board, "waiting": [uid for uid in self.friends.added_by(user.user_id) if uid not in friends],
+                "friends": sorted(friends)}
 
     def my_bookings(self, user: User) -> list:
         """Only this person's own bookings, even for the administrator. Used for Download my data."""
@@ -571,6 +631,60 @@ class BookingService:
         for b in held:
             taken[b.resource_id].append(b)
         return taken
+
+    # Ask LearnSpace
+    def ask(self, user: User, text: str, previous: dict | None = None, ai=None) -> dict:
+        """Answers a typed request with rooms that are really free for this person. The sentence only
+        sets the search. Availability, access and clashes come from the same checks as everything else."""
+        from .assistant import merge, understand
+        now = self.clock()
+        wanted = merge(previous, understand(text, now.date(), ai))
+        answer = {"criteria": wanted, "results": [], "alternatives": [], "start": None, "end": None}
+        if not wanted.get("start"):
+            answer["reply"] = "What time would you like? For example: tomorrow 2 to 4pm."
+            return answer
+        day = wanted.get("day") or (now.date() if datetime.combine(now.date(), wanted["start"]) > now
+                                    else now.date() + timedelta(days=1))
+        start, end = datetime.combine(day, wanted["start"]), datetime.combine(day, wanted["end"])
+        answer.update(start=start, end=end)
+        if start <= now:
+            answer["reply"] = "That time has already passed. Try a later time or another day."
+            return answer
+        when = f"{start:%a %d %b}, {start:%H:%M} to {end:%H:%M}"
+        who = f" for {wanted['people']}" if wanted.get("people") else ""
+        answer["results"] = self._matching(user, wanted, start, end)
+        if answer["results"]:
+            n = len(answer["results"])
+            answer["reply"] = f"{n} space{'s are' if n > 1 else ' is'} free{who} on {when}."
+            return answer
+        for hours in (1, -1, 2, -2, 3, -3):
+            s2, e2 = start + timedelta(hours=hours), end + timedelta(hours=hours)
+            if s2 > now and s2.date() == start.date() and e2.date() == start.date():
+                found = self._matching(user, wanted, s2, e2)
+                if found:
+                    answer["alternatives"].append({"start": s2, "end": e2, "results": found})
+                    if len(answer["alternatives"]) == 2:
+                        break
+        answer["reply"] = f"Nothing that matches is free{who} on {when}."
+        if answer["alternatives"]:
+            first = answer["alternatives"][0]
+            answer["reply"] += f" The nearest free time is {first['start']:%H:%M} to {first['end']:%H:%M}."
+        else:
+            answer["reply"] += " Try another day, or fewer details."
+        return answer
+
+    def _matching(self, user: User, wanted: dict, start: datetime, end: datetime) -> list:
+        """Free rooms for the whole time that fit the request, smallest suitable room first."""
+        found = []
+        for resource, strip in self.find_available(start, end, wanted.get("type_name"), wanted.get("people") or 0,
+                                                   wanted.get("accessible", False), user=user):
+            text = f"{resource.name} {resource.location} {resource.department}".lower()
+            if wanted.get("place") and wanted["place"] not in text:
+                continue
+            if wanted.get("room_code") and wanted["room_code"] not in resource.name:
+                continue
+            found.append({"resource": resource, "strip": strip})
+        return sorted(found, key=lambda f: (f["resource"].capacity, f["resource"].name))[:6]
 
     def free_now(self, user: User) -> list:
         """Rooms this person may book that are empty right now, with how long they stay free.

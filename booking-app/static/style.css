@@ -152,6 +152,40 @@ dl.details dd { margin: 0; overflow-wrap: anywhere; font-weight: 600; }
   body, main, .poster { background: #fff !important; box-shadow: none !important; border: 0 !important; }
 }
 
+/* Ask LearnSpace */
+.chat { display: flex; flex-direction: column; gap: 12px; }
+.bubble { max-width: 85%; padding: 12px 16px; border-radius: 18px; overflow-wrap: anywhere; }
+.bubble p { margin: 0; }
+.bubble.bot { align-self: flex-start; background: #F3EEFB; border-bottom-left-radius: 6px; }
+.bubble.you { align-self: flex-end; background: #16161D; color: #fff; border-bottom-right-radius: 6px; }
+.examples { margin: 8px 0 0; padding-left: 18px; color: #4A5566; font-size: 14px; }
+.answers { display: flex; flex-direction: column; gap: 8px; }
+.answer { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px;
+          background: #fff; border: 1px solid #E6E8F0; border-radius: 14px; }
+.answer > div { min-width: 0; }
+.chatbox { display: flex; gap: 8px; margin-top: 6px; }
+.chatbox input { flex: 1 1 auto; min-width: 0; }
+.askbox label { display: block; margin-bottom: 8px; }
+
+/* study summary and friends board */
+.study-line { font-size: 18px; margin: 6px 0 14px; }
+.study-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 120px), 1fr)); gap: 10px; }
+.study-stats > div { background: #F6F7FB; border-radius: 14px; padding: 12px; display: flex; flex-direction: column; gap: 2px; }
+.study-stats strong { font-size: 20px; overflow-wrap: anywhere; }
+.study-stats span { font-size: 13px; color: #5A6575; }
+.study-stats .streak { background: #FFF1E3; }
+.study-stats .flame { font-size: 20px; }
+.board { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.board li { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 12px; background: #F6F7FB; }
+.board li.me { background: #F3EEFB; font-weight: 600; }
+.board .rank { width: 22px; text-align: center; font-weight: 700; color: #8A3BA3; }
+.board .who { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.board .hrs { white-space: nowrap; }
+.waiting { list-style: none; margin: 0; padding: 0; font-size: 14px; }
+.waiting li { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.addfriend { display: flex; gap: 8px; margin-top: 12px; }
+.addfriend input { flex: 1; min-width: 0; }
+
 /* toasts: fixed in the top corner, closed with a CSS checkbox, no JavaScript */
 .toasts { position: fixed; top: 80px; right: 20px; z-index: 50; display: flex; flex-direction: column; gap: 10px;
           width: min(380px, calc(100% - 32px)); pointer-events: none; }

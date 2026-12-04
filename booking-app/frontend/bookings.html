@@ -102,6 +102,9 @@
               <button class="btn small" type="submit">Tap card<span class="sr-only"> to check in to booking {{ b.booking_id }}</span></button>
             </form>
           {% endif %}
+          {% if b.status == 'Confirmed' %}
+            <a class="btn ghost small" href="{{ url_for('main.booking_calendar', booking_id=b.booking_id) }}" title="Add to Google, Outlook or Apple calendar">Add to calendar<span class="sr-only"> booking {{ b.booking_id }}</span></a>
+          {% endif %}
           {% if perm.can_change(user, b) %}
             <a class="btn ghost small" href="{{ url_for('main.edit_booking', booking_id=b.booking_id) }}">Edit<span class="sr-only"> booking {{ b.booking_id }}</span></a>
             {% if b.status == 'Confirmed' %}
