@@ -14,7 +14,7 @@ from .config import AUDIENCES
 from .repositories import UserRepository
 from .services import (ADMIN, BOOKER_ROLES, REPORT_ROLES, BookingError, InvalidInput, PermissionDenied,
                        ResourceService, allowed_statuses,
-                       can_change, can_see_full_ids, can_view_all)
+                       can_change, can_see_full_ids, can_view_all, only_a_clash)
 from .web import current_user, get_db, get_retention, get_service, login_required, roles_required
 
 bp = Blueprint("main", __name__)
@@ -22,6 +22,14 @@ bp = Blueprint("main", __name__)
 
 def now() -> datetime:
     return current_app.config["BOOKING_CLOCK"]()
+
+
+HANDED_OVER = " The slot was given to the first person on the waitlist."
+
+
+def handover_note() -> str:
+    """Added to a message when the change gave the old slot to someone on the waitlist."""
+    return HANDED_OVER if get_service().handed_over else ""
 
 
 def parse_dt(day: str, clock: str):
@@ -150,6 +158,7 @@ def bookings():
     flagged = service.flagged_users() if user.role == ADMIN else []
     retention_due = len(get_retention().due()) if user.role == ADMIN else 0
     return render_template("bookings.html", rows=rows, status=status, q=text, counts=counts, statuses=STATUSES,
+                           waitlist=service.my_waitlist(user),
                            can_tap=can_tap, flagged=flagged, my_no_shows=service.no_show_count(user.user_id),
                            flag_limit=service.rules.no_show_flag_limit, retention_due=retention_due,
                            page_no=page, pages=pages, total=len(everything), first=(page - 1) * PER_PAGE + 1)
@@ -170,6 +179,7 @@ def _form_context(resource_id, day, start, end, reason, notes, errors=None,
     resources = service.bookable_by(current_user(), ResourceRepository(get_db()).active())
     return dict(resource=resource, resources=resources, day=day, start=start,
                 end=end, reason=reason, notes=notes, errors=errors or [], booking=booking, reasons=REASONS, timeline=timeline,
+                can_wait=booking is None and only_a_clash(errors or []),
                 status=status, statuses=allowed_statuses(current_user()), history=history or [])
 
 
@@ -241,7 +251,7 @@ def edit_booking(booking_id):
             service.update(user, booking_id, {"resource_id": resource_id, "start_at": start_dt,
                                               "end_at": end_dt, "reason": reason, "notes": notes,
                                               "status": status})
-            flash(f"Booking #{booking_id} updated.", "success")
+            flash(f"Booking #{booking_id} updated.{handover_note()}", "success")
             return redirect(url_for("main.bookings"))
         except BookingError as err:
             errors = err.messages
@@ -257,13 +267,54 @@ def edit_booking(booking_id):
 def cancel_booking(booking_id):
     try:
         get_service().cancel(current_user(), booking_id)
-        flash(f"Booking #{booking_id} cancelled.", "success")
+        flash(f"Booking #{booking_id} cancelled.{handover_note()}", "success")
     except KeyError:
         abort(404)
     except PermissionDenied:
         abort(403)
     except BookingError as err:
         flash(" ".join(err.messages), "error")
+    return redirect(url_for("main.bookings"))
+
+
+@bp.route("/waitlist", methods=["POST"])
+@roles_required(*BOOKER_ROLES)
+def join_waitlist():
+    """Shown on the booking form when the only problem is a clash. The person waits for that slot."""
+    user, f = current_user(), request.form
+    resource_id = f.get("resource_id", type=int)
+    day, start, end = f.get("date", ""), f.get("start", ""), f.get("end", "")
+    reason, notes = f.get("reason", ""), f.get("notes", "")[:300]
+    start_dt, end_dt = parse_dt(day, start), parse_dt(day, end)
+    errors = []
+    if not resource_id or start_dt is None or end_dt is None or reason not in REASONS:
+        errors.append("Please choose a resource, a reason, a valid date and times.")
+    else:
+        try:
+            entry_id = get_service().join_waitlist(user, resource_id, start_dt, end_dt, reason)
+            name = ResourceRepository(get_db()).get(resource_id).name
+            flash(f"You are number {get_service().waitlist_position(entry_id)} on the waitlist for {name}, "
+                  f"{start_dt:%a %d %b %H:%M} to {end_dt:%H:%M}. If it is cancelled, it becomes yours "
+                  "automatically.", "success")
+            return redirect(url_for("main.bookings"))
+        except BookingError as err:
+            errors = err.messages
+        except PermissionDenied as err:
+            errors.append(str(err))
+    return render_template("booking_form.html", **_form_context(
+        resource_id, day, start, end, reason, notes, errors))
+
+
+@bp.route("/waitlist/<int:waitlist_id>/leave", methods=["POST"])
+@login_required
+def leave_waitlist(waitlist_id):
+    try:
+        get_service().leave_waitlist(current_user(), waitlist_id)
+        flash("You left the waitlist.", "success")
+    except KeyError:
+        abort(404)
+    except PermissionDenied:
+        abort(403)
     return redirect(url_for("main.bookings"))
 
 
@@ -302,7 +353,8 @@ def delete_booking(booking_id):
         abort(404)
     if request.method == "POST":
         service.delete(current_user(), booking_id)
-        flash(f"Booking #{booking_id} deleted. The action was recorded in the activity log.", "success")
+        flash(f"Booking #{booking_id} deleted. The action was recorded in the activity log.{handover_note()}",
+              "success")
         return redirect(url_for("main.bookings"))
     return render_template("confirm_delete.html", booking=booking)
 

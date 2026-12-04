@@ -94,6 +94,33 @@ td.actions form { display: inline; }
 .warn { color: #9A4A10; font-weight: 600; } .good { color: var(--ok-ink); font-weight: 600; }
 .login { max-width: 420px; margin: 60px auto; }
 .foot { font-size: 13px; color: var(--muted); display: flex; gap: 8px; align-items: center; margin: 0; }
+/* toasts: fixed in the top corner, closed with a CSS checkbox, no JavaScript */
+.toasts { position: fixed; top: 80px; right: 20px; z-index: 50; display: flex; flex-direction: column; gap: 10px;
+          width: min(380px, calc(100% - 32px)); pointer-events: none; }
+.toast-slot { pointer-events: auto; }
+.toast { display: flex; align-items: flex-start; gap: 12px; padding: 14px 14px 14px 16px; border-radius: 16px;
+         background: #fff; color: var(--ink); box-shadow: 0 12px 32px rgba(20, 24, 40, .16);
+         border-left: 5px solid #2E9E6A; animation: toast-in .35s ease-out, toast-out .5s ease-in 6s forwards; }
+.toast.error { border-left-color: #C9762E; animation: toast-in .35s ease-out; }
+.toast.waitlist { border-left-color: #B04FC9; animation: toast-in .35s ease-out, toast-out .5s ease-in 12s forwards; }
+.toast.info { border-left-color: #4A6FB5; }
+.toast-icon { flex: none; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center;
+              background: #E4F5EC; color: #2E9E6A; }
+.toast.error .toast-icon { background: #FCEBDD; color: #C9762E; }
+.toast.waitlist .toast-icon { background: #F5E6FA; color: #B04FC9; }
+.toast.info .toast-icon { background: #EAF1FC; color: #4A6FB5; }
+.toast-body { flex: 1; min-width: 0; font-size: 14px; }
+.toast-body strong { display: block; margin-bottom: 2px; }
+.toast-body p { margin: 0; color: #4A5566; }
+.toast-close { flex: none; cursor: pointer; font-size: 22px; line-height: 1; color: #8A94A6; padding: 2px 6px; border-radius: 8px; }
+.toast-close:hover { color: var(--ink); background: #F1F3F8; }
+.toast-x:focus-visible + .toast .toast-close { outline: 2px solid var(--ink); }
+.toast-x:checked + .toast { display: none; }
+@keyframes toast-in { from { opacity: 0; transform: translateY(-12px); } to { opacity: 1; transform: none; } }
+@keyframes toast-out { to { opacity: 0; visibility: hidden; transform: translateY(-12px); } }
+@media (prefers-reduced-motion: reduce) { .toast { animation-duration: .01s, .01s; } }
+@media (max-width: 640px) { .toasts { top: 12px; right: 16px; left: 16px; width: auto; } }
+
 /* phones: nothing is wider than the screen. Wide tables scroll inside their card */
 main > *, .row > * { min-width: 0; }
 input, select, textarea { max-width: 100%; }

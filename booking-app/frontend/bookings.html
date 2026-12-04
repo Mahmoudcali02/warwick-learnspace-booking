@@ -55,6 +55,24 @@
   </form>
 </div>
 
+{% if waitlist %}
+<div class="card">
+  <h2 style="font-size:16px;margin-bottom:4px">Waiting for a space</h2>
+  <p class="foot" style="margin:0 0 8px">If one of these is cancelled or moved, it becomes yours automatically and shows in the table below.</p>
+  <ul class="list">
+    {% for w in waitlist %}
+    <li>
+      <span><strong>{{ w.resource_name }}</strong>, {{ w.start_at.strftime('%a %d %b, %H:%M') }} to {{ w.end_at.strftime('%H:%M') }} · number {{ w.position }} in the queue</span>
+      <form method="post" action="{{ url_for('main.leave_waitlist', waitlist_id=w.waitlist_id) }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button class="btn plain small" type="submit">Leave<span class="sr-only"> the waitlist for {{ w.resource_name }}</span></button>
+      </form>
+    </li>
+    {% endfor %}
+  </ul>
+</div>
+{% endif %}
+
 <div class="card tablewrap">
   <table>
     <caption class="sr-only">Bookings, newest first</caption>
@@ -67,7 +85,7 @@
     {% for b in rows %}
       <tr>
         <td style="color:#4A5566">#{{ b.booking_id }}</td>
-        <td style="font-weight:600">{{ b.resource_name }}</td>
+        <td style="font-weight:600">{{ b.resource_name }}{% if b.notes == perm.WAITLIST_NOTE %}<br><small style="font-weight:400">From the waitlist</small>{% endif %}</td>
         <td>{{ b.start_at.strftime('%a %d %b, %H:%M') }} to {{ b.end_at.strftime('%H:%M') }}</td>
         {% if user.role == 'admin' %}<td class="mono">{{ b.user_university_id|show_id }}</td><td>{{ b.course }}</td>{% endif %}
         <td>{{ b.reason }}</td>

@@ -33,6 +33,10 @@
       <strong>The booking could not be saved.</strong>
       <ul>{% for e in errors %}<li>{{ e }}</li>{% endfor %}</ul>
       <p style="margin:10px 0 0">Check the timeline on the right for free times.</p>
+      {% if can_wait %}
+      <p style="margin:10px 0 0">Or wait for this exact time. If the booking is cancelled or moved, it becomes yours automatically.</p>
+      <button class="btn ghost" type="submit" formaction="{{ url_for('main.join_waitlist') }}" style="margin-top:10px">Join the waitlist</button>
+      {% endif %}
     </div>
     {% endif %}
 

@@ -98,3 +98,20 @@ CREATE TABLE IF NOT EXISTS app_meta (
     key   TEXT PRIMARY KEY,
     value TEXT NOT NULL
 );
+-- People waiting for a slot that was taken. When the booking is cancelled or moved, the first
+-- person waiting (oldest joined_at) is given the slot if every booking rule still allows it.
+CREATE TABLE IF NOT EXISTS waitlist (
+    waitlist_id INTEGER PRIMARY KEY,
+    user_id     INTEGER NOT NULL REFERENCES users(user_id),
+    resource_id INTEGER NOT NULL REFERENCES resources(resource_id),
+    reason_id   INTEGER NOT NULL REFERENCES booking_reasons(reason_id),
+    start_at    TEXT NOT NULL,
+    end_at      TEXT NOT NULL,
+    joined_at   TEXT NOT NULL,
+    state       TEXT NOT NULL DEFAULT 'waiting' CHECK (state IN ('waiting', 'booked', 'left')),
+    booking_id  INTEGER REFERENCES bookings(booking_id),   -- the booking it turned into
+    notified_at TEXT,                                      -- when the person was told they got it
+    CHECK (end_at > start_at)
+);
+
+CREATE INDEX IF NOT EXISTS idx_waitlist_resource_time ON waitlist(resource_id, start_at, end_at);

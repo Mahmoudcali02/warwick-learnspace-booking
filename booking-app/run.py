@@ -14,6 +14,10 @@ if not os.path.exists(settings.database):
     info = seed(db)
     db.close()
     print(f"Created sample database with {info['bookings']} bookings. Clash demo day: {info['demo_day']}.")
+else:
+    db = Database(settings.database)
+    db.init_schema()      # adds any new tables, such as the waitlist, to an existing database
+    db.close()
 
 app = create_app(settings)
 

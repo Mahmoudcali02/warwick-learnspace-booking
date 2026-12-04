@@ -9,12 +9,14 @@ from typing import Callable
 from .config import AUDIENCES, RESOURCE_TYPES, STATUSES, Rules
 from .models import Booking, Resource, User
 from .repositories import (AuditRepository, BookingRepository, ReferenceRepository, ResourceRepository,
-                           UserRepository)
+                           UserRepository, WaitlistRepository)
 
 CONFIRMED, CANCELLED = "Confirmed", "Cancelled"
 ADMIN = "admin"
 BOOKER_ROLES = {"student", "staff", "admin"}    # everyone can book for themselves
 REPORT_ROLES = {"admin"}                        # the administrator also manages resources and reads reports
+CLASH = "Booking clash:"                        # every clash message starts with this
+WAITLIST_NOTE = "Given to you from the waitlist."
 
 
 class BookingError(Exception):
@@ -67,6 +69,11 @@ def check_window(start: datetime, now: datetime, role: str, rules: Rules) -> lis
 
 def is_clash(overlapping: list, units: int) -> bool:
     return len(overlapping) >= units
+
+
+def only_a_clash(messages: list) -> bool:
+    """True when the slot being taken is the only problem, so the person may join the waitlist."""
+    return bool(messages) and all(m.startswith(CLASH) for m in messages)
 
 
 def week_bounds(moment: datetime) -> tuple:
@@ -219,6 +226,8 @@ class BookingService:
         self.rules = rules or Rules()
         self.clock = clock
         self.term = term                     # (first day, last day) of term. None means always term time.
+        self.waitlist = WaitlistRepository(bookings.db)
+        self.handed_over = []                # bookings the last change gave to people on the waitlist
 
     def in_term(self, moment: datetime) -> bool:
         return self.term is None or self.term[0] <= moment.date() <= self.term[1]
@@ -264,7 +273,7 @@ class BookingService:
                                                exclude_id)
         if is_clash(taken, resource.units):
             spans = ", ".join(f"{b.start_at:%H:%M} to {b.end_at:%H:%M}" for b in taken)
-            errors.append(f"Booking clash: {resource.name} is already booked from {spans}.")
+            errors.append(f"{CLASH} {resource.name} is already booked from {spans}.")
         if self.bookings.user_overlaps(owner.user_id, booking.start_at, booking.end_at, exclude_id):
             errors.append("This person already has another booking at that time.")
         if owner.role != "admin":
@@ -310,6 +319,8 @@ class BookingService:
             self.bookings.update(updated, now)
             action = "cancel" if updated.status == CANCELLED and current.status != CANCELLED else "update"
             self.audit.record(actor.user_id, action, booking_id, ", ".join(sorted(changes)), now)
+            released = current.status == CONFIRMED and (updated.status != CONFIRMED or moved)
+            self.handed_over = self.hand_over(current, now) if released else []
         return self.bookings.get(booking_id)
 
     def cancel(self, actor: User, booking_id: int) -> Booking:
@@ -318,9 +329,77 @@ class BookingService:
     def delete(self, actor: User, booking_id: int) -> None:
         if not can_delete(actor):
             raise PermissionDenied("Only the administrator can delete bookings.")
-        self.get_for(actor, booking_id)
-        self.bookings.delete(booking_id)
-        self.audit.record(actor.user_id, "delete", booking_id, "", self.clock())
+        current = self.get_for(actor, booking_id)
+        with self.bookings.db.transaction(immediate=True):
+            now = self.clock()
+            self.bookings.delete(booking_id)
+            self.audit.record(actor.user_id, "delete", booking_id, "", now)
+            self.handed_over = self.hand_over(current, now) if current.status == CONFIRMED else []
+
+    # waitlist
+    def join_waitlist(self, actor: User, resource_id: int, start: datetime, end: datetime, reason: str) -> int:
+        """Wait for a slot that is taken. Every other booking rule must already pass, so the slot
+        can be handed over without surprises when it frees up."""
+        if actor.role not in BOOKER_ROLES:
+            raise PermissionDenied("Your role cannot create bookings.")
+        wanted = Booking(None, actor.user_id, resource_id, CONFIRMED, reason, start, end)
+        with self.bookings.db.transaction(immediate=True):
+            try:
+                self.validate(wanted, actor)
+            except BookingError as err:
+                if not only_a_clash(err.messages):
+                    raise BookingError([m for m in err.messages if not m.startswith(CLASH)]) from None
+            else:
+                raise BookingError(["This time is free, so you can book it straight away."])
+            if self.waitlist.is_waiting(actor.user_id, resource_id, start, end):
+                raise BookingError(["You are already on the waitlist for this time."])
+            return self.waitlist.add(actor.user_id, resource_id, reason, start, end, self.clock())
+
+    def my_waitlist(self, user: User) -> list:
+        """This person's waits that have not started yet, each with its place in the queue."""
+        entries = self.waitlist.waiting_by_user(user.user_id, self.clock())
+        for entry in entries:
+            entry["position"] = self.waitlist.position(entry)
+        return entries
+
+    def waitlist_position(self, waitlist_id: int) -> int:
+        return self.waitlist.position(self.waitlist.get(waitlist_id))
+
+    def leave_waitlist(self, actor: User, waitlist_id: int) -> None:
+        entry = self.waitlist.get(waitlist_id)
+        if entry is None or entry["state"] != "waiting":
+            raise KeyError(waitlist_id)
+        if entry["user_id"] != actor.user_id and actor.role != ADMIN:
+            raise PermissionDenied("You can only leave your own place on the waitlist.")
+        self.waitlist.set_state(waitlist_id, "left")
+
+    def collect_good_news(self, user: User) -> list:
+        """Slots this person was given from the waitlist since they last opened a page.
+        Each one is returned once, so the message shows once."""
+        news = self.waitlist.untold(user.user_id)
+        if news:
+            self.waitlist.mark_told([n["waitlist_id"] for n in news], self.clock())
+        return news
+
+    def hand_over(self, freed: Booking, now: datetime) -> list:
+        """Give a freed slot to the people waiting for it, first joined first. Anyone the rules
+        no longer allow (for example they booked something else at that time) is skipped and keeps
+        their place. Runs inside the caller's write lock. Returns the new booking ids."""
+        given = []
+        for entry in self.waitlist.waiting_for(freed.resource_id, freed.start_at, freed.end_at):
+            if entry["start_at"] <= now:
+                continue
+            booking = Booking(None, entry["user_id"], entry["resource_id"], CONFIRMED, entry["reason"],
+                              entry["start_at"], entry["end_at"], WAITLIST_NOTE)
+            try:
+                self.validate(booking, self.users.get(entry["user_id"]))
+            except BookingError:
+                continue
+            new_id = self.bookings.add(booking, now)
+            self.waitlist.set_state(entry["waitlist_id"], "booked", new_id)
+            self.audit.record(None, "create", new_id, "from the waitlist", now)
+            given.append(new_id)
+        return given
 
     # check in by card tap, automatic no shows and flags
     def check_in_window(self, booking: Booking) -> tuple:
