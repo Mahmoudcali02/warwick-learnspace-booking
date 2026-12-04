@@ -1,5 +1,5 @@
 """Data access layer. Every SQL statement in the app lives here, always with ? placeholders."""
-from datetime import datetime
+from datetime import date, datetime
 
 from werkzeug.security import generate_password_hash
 
@@ -82,6 +82,11 @@ class UserRepository:
 
     def by_university_id(self, university_id: str) -> User | None:
         return self._select("u.university_id = ?", (university_id,))
+
+    def graduated_on(self, user_id: int):
+        """The graduation date as a date, or None when it has not been set."""
+        row = self.db.one("SELECT graduated_on FROM users WHERE user_id = ?", (user_id,))
+        return date.fromisoformat(row[0]) if row and row[0] else None
 
     def set_graduated(self, user_id: int, on) -> None:
         """Set the graduation date, or clear it with None."""
@@ -370,3 +375,79 @@ class AuditRepository:
             "SELECT a.action, a.details, a.at, COALESCE(u.full_name, 'System') AS actor FROM audit_log a "
             "LEFT JOIN users u ON u.user_id = a.actor_id WHERE a.booking_id = ? ORDER BY a.audit_id",
             (booking_id,))]
+
+class WaitlistRepository:
+    """People waiting for a taken slot, in the order they joined."""
+
+    _SELECT = """
+        SELECT w.waitlist_id, w.user_id, w.resource_id, r.name AS reason, w.start_at, w.end_at,
+               w.joined_at, w.state, w.booking_id, res.name AS resource_name
+        FROM waitlist w
+        JOIN booking_reasons r ON r.reason_id = w.reason_id
+        JOIN resources res     ON res.resource_id = w.resource_id
+    """
+
+    def __init__(self, db: Database):
+        self.db = db
+
+    @staticmethod
+    def _entry(row) -> dict:
+        entry = dict(row)
+        entry["start_at"], entry["end_at"] = to_dt(row["start_at"]), to_dt(row["end_at"])
+        entry["joined_at"] = to_dt(row["joined_at"])
+        return entry
+
+    def add(self, user_id, resource_id, reason, start, end, now) -> int:
+        with self.db.transaction():
+            return self.db.execute(
+                "INSERT INTO waitlist(user_id, resource_id, reason_id, start_at, end_at, joined_at) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
+                (user_id, resource_id, self.db.lookup_id("booking_reasons", reason), to_text(start),
+                 to_text(end), to_text(now))).lastrowid
+
+    def get(self, waitlist_id: int) -> dict | None:
+        row = self.db.one(self._SELECT + " WHERE w.waitlist_id = ?", (waitlist_id,))
+        return self._entry(row) if row else None
+
+    def is_waiting(self, user_id, resource_id, start, end) -> bool:
+        return self.db.one(
+            "SELECT 1 FROM waitlist WHERE state = 'waiting' AND user_id = ? AND resource_id = ? "
+            "AND start_at = ? AND end_at = ?", (user_id, resource_id, to_text(start), to_text(end))) is not None
+
+    def waiting_for(self, resource_id, start, end) -> list:
+        """Everyone waiting for a time that overlaps this one, first joined first."""
+        return [self._entry(r) for r in self.db.query(
+            self._SELECT + " WHERE w.state = 'waiting' AND w.resource_id = ? AND w.start_at < ? "
+            "AND w.end_at > ? ORDER BY w.joined_at, w.waitlist_id",
+            (resource_id, to_text(end), to_text(start)))]
+
+    def waiting_by_user(self, user_id, after) -> list:
+        """This person's waits for times that have not started yet, soonest first."""
+        return [self._entry(r) for r in self.db.query(
+            self._SELECT + " WHERE w.state = 'waiting' AND w.user_id = ? AND w.start_at > ? "
+            "ORDER BY w.start_at", (user_id, to_text(after)))]
+
+    def position(self, entry: dict) -> int:
+        """Place in the queue: 1 plus everyone still waiting on the same slot who joined earlier."""
+        row = self.db.one(
+            "SELECT COUNT(*) FROM waitlist WHERE state = 'waiting' AND resource_id = ? AND start_at < ? "
+            "AND end_at > ? AND (joined_at < ? OR (joined_at = ? AND waitlist_id < ?))",
+            (entry["resource_id"], to_text(entry["end_at"]), to_text(entry["start_at"]),
+             to_text(entry["joined_at"]), to_text(entry["joined_at"]), entry["waitlist_id"]))
+        return row[0] + 1
+
+    def untold(self, user_id: int) -> list:
+        """Slots this person was given from the waitlist that they have not been told about yet."""
+        return [self._entry(r) for r in self.db.query(
+            self._SELECT + " WHERE w.state = 'booked' AND w.notified_at IS NULL AND w.user_id = ? "
+            "ORDER BY w.start_at", (user_id,))]
+
+    def mark_told(self, waitlist_ids: list, now) -> None:
+        with self.db.transaction():
+            self.db.conn.executemany("UPDATE waitlist SET notified_at = ? WHERE waitlist_id = ?",
+                                     [(to_text(now), i) for i in waitlist_ids])
+
+    def set_state(self, waitlist_id: int, state: str, booking_id: int | None = None) -> None:
+        with self.db.transaction():
+            self.db.execute("UPDATE waitlist SET state = ?, booking_id = ? WHERE waitlist_id = ?",
+                            (state, booking_id, waitlist_id))

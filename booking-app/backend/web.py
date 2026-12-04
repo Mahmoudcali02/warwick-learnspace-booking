@@ -3,7 +3,7 @@ import secrets
 from datetime import date
 from functools import wraps
 
-from flask import abort, current_app, g, redirect, render_template, request, session, url_for
+from flask import abort, current_app, flash, g, redirect, render_template, request, session, url_for
 
 from .database import Database
 from .repositories import (AuditRepository, BookingRepository, ResourceRepository, UserRepository)
@@ -81,6 +81,15 @@ def init_app(app) -> None:
         """Turn missed check ins into no shows before any page is shown."""
         if request.endpoint and request.endpoint != "static":
             get_service().close_past_bookings()
+
+    @app.before_request
+    def tell_about_waitlist():
+        """Someone on the waitlist was given a slot: tell them on the next page they open."""
+        user = current_user() if request.endpoint and request.endpoint != "static" else None
+        if user and request.method == "GET":
+            for n in get_service().collect_good_news(user):
+                flash(f"{n['resource_name']}, {n['start_at']:%a %d %b %H:%M} to {n['end_at']:%H:%M} came free "
+                      "and is now yours. It is in your bookings.", "waitlist")
 
     @app.before_request
     def check_csrf():

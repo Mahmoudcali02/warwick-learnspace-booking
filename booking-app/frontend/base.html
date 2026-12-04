@@ -42,8 +42,7 @@
   <div class="who">
     <a class="round pink" href="{{ url_for('main.search') }}" title="Book a space"><span aria-hidden="true">+</span><span class="sr-only">Book a space</span></a>
     {% if user.role != 'student' %}<span class="role {{ user.role }}">{{ user.role }}</span>{% endif %}
-    <span class="avatar {{ user.role }}" title="{{ user.full_name }}" aria-hidden="true">{{ user.full_name.split()|map('first')|join('')|upper }}</span>
-    <span class="sr-only">Signed in as {{ user.full_name }}</span>
+    <a class="avatar {{ user.role }}" href="{{ url_for('main.profile') }}" title="Your profile" {% if request.endpoint == 'main.profile' %}aria-current="page"{% endif %}><span aria-hidden="true">{{ user.full_name.split()|map('first')|join('')|upper }}</span><span class="sr-only">Your profile, signed in as {{ user.full_name }}</span></a>
     <form method="post" action="{{ url_for('auth.logout') }}">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <button class="linkbtn" type="submit">Sign out</button>
@@ -51,12 +50,30 @@
   </div>
   {% endif %}
 </header>
-<main id="content">
   {% with messages = get_flashed_messages(with_categories=true) %}
+  {% if messages %}
+  {# toasts: CSS only. The close button is a label for a hidden checkbox, and messages that are
+     not errors fade out on their own after a few seconds #}
+  <div class="toasts">
     {% for category, message in messages %}
-      <div class="alert {{ category }}" role="{{ 'alert' if category == 'error' else 'status' }}">{{ message }}</div>
+    {% set title = {'success': 'Done', 'error': 'Please check', 'waitlist': 'Good news'}.get(category, 'Note') %}
+    <div class="toast-slot">
+      <input class="toast-x sr-only" type="checkbox" id="toast-{{ loop.index }}" aria-label="Close this message">
+      <div class="toast {{ category }}" role="{{ 'alert' if category == 'error' else 'status' }}">
+        <span class="toast-icon" aria-hidden="true">
+          {% if category == 'error' %}<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 8v5M12 16.5v.5"/><circle cx="12" cy="12" r="9"/></svg>
+          {% elif category == 'waitlist' %}<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 2.6 5.6 6 .7-4.5 4.1 1.2 6L12 16.4 6.7 19.4l1.2-6L3.4 9.3l6-.7z"/></svg>
+          {% else %}<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>{% endif %}
+        </span>
+        <div class="toast-body"><strong>{{ title }}</strong><p>{{ message }}</p></div>
+        <label class="toast-close" for="toast-{{ loop.index }}" title="Close"><span aria-hidden="true">&times;</span><span class="sr-only">Close this message</span></label>
+      </div>
+    </div>
     {% endfor %}
+  </div>
+  {% endif %}
   {% endwith %}
+<main id="content">
   {% block content %}{% endblock %}
 </main>
 </body>

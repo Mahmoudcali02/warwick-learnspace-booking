@@ -63,3 +63,14 @@ def test_failed_transaction_rolls_back(db):
             db.execute("INSERT INTO departments(name) VALUES ('Temp')")
             raise RuntimeError("something went wrong")
     assert db.one("SELECT COUNT(*) FROM departments")[0] == 0
+
+def test_older_waitlist_table_gets_the_new_column():
+    """A database made before the good news notice existed is upgraded when the app starts."""
+    db = Database(":memory:")
+    db.conn.execute("CREATE TABLE waitlist (waitlist_id INTEGER PRIMARY KEY, user_id INTEGER, resource_id INTEGER, "
+                    "reason_id INTEGER, start_at TEXT, end_at TEXT, joined_at TEXT, state TEXT, booking_id INTEGER)")
+    db.init_schema()
+    columns = [row[1] for row in db.query("PRAGMA table_info(waitlist)")]
+    assert "notified_at" in columns
+    db.init_schema()                                   # safe to run again
+    db.close()
