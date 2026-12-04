@@ -47,10 +47,10 @@
     <a href="{{ url_for('main.bookings', status=s, q=q) }}" {% if s == status %}aria-current="page"{% endif %}>{{ s }} ({{ counts.get(s, 0) }})</a>
     {% endfor %}
   </nav>
-  <form method="get" role="search" style="display:flex;gap:8px">
+  <form class="searchrow" method="get" role="search">
     {% if status %}<input type="hidden" name="status" value="{{ status }}">{% endif %}
     <label class="sr-only" for="q">Search bookings</label>
-    <input id="q" type="search" name="q" value="{{ q }}" placeholder="Resource, course or student ID" style="min-width:240px">
+    <input id="q" type="search" name="q" value="{{ q }}" placeholder="Resource, course or student ID">
     <button class="btn ghost" type="submit">Search</button>
   </form>
 </div>
@@ -112,4 +112,4 @@
 </nav>
 {% endif %}
 <p class="foot">{% if user.role == 'admin' %}Only the administrator sees other people's bookings. Every change is written to the activity log.{% else %}You see only your own bookings. Cancelled bookings stay on record for planning reports.{% endif %}</p>
-{% endblock %}  
+{% endblock %}
