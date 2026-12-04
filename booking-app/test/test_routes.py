@@ -394,14 +394,19 @@ def test_waitlist_demo_flow(client):
     db.close()
     page = client.post(f"/bookings/{owner_booking}/cancel", data={"csrf_token": token(client, "/bookings")},
                        follow_redirects=True).get_data(as_text=True)
-    assert "given to the first person on the waitlist" in page and 'class="toast success"' in page
+    assert "offered to the first person on the waitlist" in page and 'class="toast success"' in page
+    outbox = client.get("/admin/outbox").get_data(as_text=True)
+    assert "demo.student@example.ac.uk" in outbox and "is free for you" in outbox
 
     client.post("/logout", data={"csrf_token": token(client, "/bookings")})
     login(client, "u2100001")
     page = client.get("/bookings").get_data(as_text=True)
-    assert "From the waitlist" in page and "Waiting for a space" not in page
-    assert 'class="toast waitlist"' in page and "came free and is now yours" in page
-    assert "came free and is now yours" not in client.get("/bookings").get_data(as_text=True)   # told once
+    assert "is free for you" in page and "From the waitlist" not in page        # asked, not booked yet
+    entry = re.search(r'action="/waitlist/(\d+)/accept"', page).group(1)
+    assert "Accept" in client.get(f"/waitlist/{entry}/offer").get_data(as_text=True)    # the email link
+    page = client.post(f"/waitlist/{entry}/accept", data={"csrf_token": token(client, "/bookings")},
+                       follow_redirects=True).get_data(as_text=True)
+    assert "From the waitlist" in page and "is free for you" not in page and "Waiting for a space" not in page
 
 
 def test_student_leaves_the_waitlist_from_my_bookings(client):
@@ -494,3 +499,45 @@ def test_unknown_sort_falls_back_to_latest_first(client):
     ids = lambda page: re.findall(r'<td style="color:#4A5566">#(\d+)</td>', page)
     assert ids(client.get("/bookings?sort=sideways").get_data(as_text=True)) == \
            ids(client.get("/bookings").get_data(as_text=True))
+
+
+# QR check in and Free now
+def test_admin_prints_a_qr_code_for_each_room(client):
+    login(client, "admin01")
+    page = client.get("/admin/resources/1/qr").get_data(as_text=True)
+    assert "<svg" in page and "Scan to check in" in page and "/scan/1?k=" in page
+
+
+def test_students_cannot_open_the_qr_poster(client):
+    login(client, "u2100001")
+    assert client.get("/admin/resources/1/qr").status_code == 403
+
+
+def test_a_made_up_room_code_is_refused(client):
+    login(client, "u2100001")
+    assert client.get("/scan/1?k=guess").status_code == 404
+
+
+def test_scanning_signed_out_goes_to_sign_in_and_comes_back(client):
+    login(client, "admin01")
+    link = re.search(r'(/scan/1\?k=[0-9a-f]+)', client.get("/admin/resources/1/qr").get_data(as_text=True)).group(1)
+    client.post("/logout", data={"csrf_token": token(client, "/bookings")})
+    response = client.get(link)
+    assert response.status_code == 302 and "/login?next=" in response.headers["Location"]
+    assert "k%3D" in response.headers["Location"] or "k=" in response.headers["Location"]
+
+
+def test_scanning_with_no_booking_explains(client):
+    login(client, "admin01")
+    link = re.search(r'(/scan/1\?k=[0-9a-f]+)', client.get("/admin/resources/1/qr").get_data(as_text=True)).group(1)
+    client.post("/logout", data={"csrf_token": token(client, "/bookings")})
+    login(client, "u23113952")
+    page = client.get(link).get_data(as_text=True)
+    assert "You have no booking for Library Study Room 2.04 at the moment." in page
+
+
+def test_free_now_page(client):
+    login(client, "u2100001")
+    page = client.get("/free-now").get_data(as_text=True)
+    assert "Free now" in page and "Free until" in page
+    assert 'href="/free-now"' in client.get("/bookings").get_data(as_text=True)
