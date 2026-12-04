@@ -544,7 +544,7 @@ def test_free_now_page(client):
     assert 'href="/free-now"' in client.get("/bookings").get_data(as_text=True)
 
 
-# Ask LearnSpace, study summary and calendar
+# Ask Washington Space, study summary and calendar
 def chat(client, message, back="/bookings"):
     return client.post("/ask", data={"message": message, "back": back, "csrf_token": token(client, "/bookings")})
 
@@ -609,7 +609,7 @@ def test_booking_from_the_chat_teaches_the_model(client):
 def test_admin_sees_how_accurate_the_chat_model_is(client):
     login(client, "admin01")
     page = client.get("/analytics").get_data(as_text=True)
-    assert "Ask LearnSpace model" in page and "sentences it never saw" in page
+    assert "Ask Washington Space model" in page and "sentences it never saw" in page
 
 
 def test_profile_shows_the_study_summary_and_friends(client):
@@ -629,7 +629,7 @@ def test_add_a_booking_to_your_calendar(client):
     text = response.get_data(as_text=True)
     assert response.mimetype == "text/calendar" and "attachment" in response.headers["Content-Disposition"]
     for part in ("BEGIN:VCALENDAR", "BEGIN:VEVENT", "DTSTART;TZID=Europe/London:", "SUMMARY:", "LOCATION:",
-                 f"UID:learnspace-booking-{booking_id}@", "END:VCALENDAR"):
+                 f"UID:washingtonspace-booking-{booking_id}@", "END:VCALENDAR"):
         assert part in text
     assert "\r\n" in text                                                             # calendars expect CRLF
 
@@ -673,3 +673,21 @@ def test_booking_form_redraws_the_timeline_when_the_date_changes(client):
     assert page.count("<script") == 1 and 'value="check"' in page                   # nothing inline, button kept
     script = client.get("/static/booking.js").get_data(as_text=True)
     assert 'name="date"' in script and 'name="resource_id"' in script and "requestSubmit" in script
+
+
+# the name: Washington Space, WS for short, like WMG
+def test_every_page_is_called_washington_space(client):
+    assert "Washington Space" in client.get("/login").get_data(as_text=True)
+    login(client, "u2100001")
+    for path in ("/", "/search", "/bookings", "/free-now", "/profile"):
+        page = client.get(path).get_data(as_text=True)
+        assert "Washington Space" in page and "LearnSpace" not in page, path
+        assert '<span class="logo" aria-hidden="true">WS</span>' in page, path
+
+
+def test_study_streaks_and_friends_are_for_students_only(client):
+    login(client, "admin01")
+    page = client.get("/profile").get_data(as_text=True)
+    assert "Friends board" not in page and "Your study" not in page
+    response = client.post("/profile/friends", data={"university_id": "u2100001", "csrf_token": token(client, "/profile")})
+    assert response.status_code == 403

@@ -1,4 +1,4 @@
-"""The Ask LearnSpace model: trained on LearnSpace's own data.
+"""The Ask Washington Space model: trained on Washington Space's own data.
 
 It learns from the room list (names, types, places), from the booking rules and help text, and from
 real chats that ended in a booking. It retrains by itself whenever that data changes, and reports its
@@ -163,7 +163,7 @@ def test_confirming_books_it_through_the_normal_rules(world):
     _, answer = search_then(world, "book the first one")
     booking = world["service"].book_from_chat(world["get"]("student"), answer["pending"], "study room for 2")
     assert (booking.status, booking.resource_name, booking.start_at) == ("Confirmed", "Study Room 2.06", at("14:00"))
-    assert booking.notes == "Booked with Ask LearnSpace."
+    assert booking.notes == "Booked with Ask Washington Space."
     assert world["service"].assistant_model().report["learned_from_chats"] == 1      # and it learned from it
 
 
