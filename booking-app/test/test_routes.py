@@ -80,7 +80,7 @@ def test_student_search_shows_free_rooms(client):
 def test_student_home_is_a_dashboard_of_their_own_bookings(client):
     login(client, "u2100001")
     page = client.get("/").get_data(as_text=True)
-    assert "Hi, Demo" in page and "theme.css" in page
+    assert "Hi, Aisha" in page and "theme.css" in page
     assert "Hours booked in November" in page and 'aria-label="November: bookings on the' in page
     assert "Attendance 67 percent" in page             # 2 attended, 1 no show in the seed
     assert "Group Space G.12" in page                   # the next booking
@@ -90,7 +90,7 @@ def test_student_home_is_a_dashboard_of_their_own_bookings(client):
 def test_every_role_gets_the_same_theme(client):
     login(client, "staff01")
     page = client.get("/").get_data(as_text=True)          # staff get the home dashboard too
-    assert "Hi, Demo" in page and "theme.css" in page and "Lecture room" in page
+    assert "Hi, Daniel" in page and "theme.css" in page and "Lecture room" in page
     client.post("/logout", data={"csrf_token": token(client, "/")})
     login(client, "admin01")
     assert client.get("/").headers["Location"] == "/bookings"     # the administrator starts on Manage bookings
@@ -271,11 +271,11 @@ def test_resource_form_shows_errors(client):
 def test_admin_sets_a_graduation_date(client):
     login(client, "admin01")
     page = client.get("/admin/people?q=u2100001").get_data(as_text=True)
-    assert "Demo Student" in page
+    assert "Aisha Khan" in page
     user_id = re.search(r'/admin/people/(\d+)/graduation', page).group(1)
     page = client.post(f"/admin/people/{user_id}/graduation", data={"graduated_on": "2026-07-15",
                        "csrf_token": token(client, "/admin/people")}, follow_redirects=True).get_data(as_text=True)
-    assert "Graduation date saved for Demo Student." in page and "2026-07-15" in page
+    assert "Graduation date saved for Aisha Khan." in page and "2026-07-15" in page
 
 
 def test_only_admin_opens_the_admin_pages(client):
@@ -397,7 +397,7 @@ def test_waitlist_demo_flow(client):
                        follow_redirects=True).get_data(as_text=True)
     assert "offered to the first person on the waitlist" in page and 'class="toast success"' in page
     outbox = client.get("/admin/outbox").get_data(as_text=True)
-    assert "demo.student@example.ac.uk" in outbox and "is free for you" in outbox
+    assert "aisha.khan@example.ac.uk" in outbox and "is free for you" in outbox
 
     client.post("/logout", data={"csrf_token": token(client, "/bookings")})
     login(client, "u2100001")
@@ -461,7 +461,7 @@ def test_profile_needs_login(client):
 def test_student_sees_their_own_profile(client):
     login(client, "u2100001")
     page = client.get("/profile").get_data(as_text=True)
-    for text in ("Demo Student", "demo.student@example.ac.uk", "u2100001", "MSc Applied AI",
+    for text in ("Aisha Khan", "aisha.khan@example.ac.uk", "u2100001", "MSc Applied AI",
                  "No graduation date is set yet", "Download my data"):
         assert text in page
     assert 'href="/profile"' in client.get("/bookings").get_data(as_text=True)     # the avatar opens it
@@ -470,7 +470,7 @@ def test_student_sees_their_own_profile(client):
 def test_admin_has_a_profile_too(client):
     login(client, "admin01")
     page = client.get("/profile").get_data(as_text=True)
-    assert "Demo Admin" in page and "Administrator" in page
+    assert "Sarah Mitchell" in page and "Administrator" in page
 
 
 def test_download_my_data_holds_only_my_own_records(client):
@@ -691,3 +691,23 @@ def test_study_streaks_and_friends_are_for_students_only(client):
     assert "Friends board" not in page and "Your study" not in page
     response = client.post("/profile/friends", data={"university_id": "u2100001", "csrf_token": token(client, "/profile")})
     assert response.status_code == 403
+
+
+def test_rooms_only_show_under_a_room_search_not_under_a_question(client):
+    login(client, "u2100001")
+    chat(client, f"quiet room for 4 on {DEMO_DAY} 2 to 4")
+    assert 'aria-label="Free spaces"' in client.get("/bookings").get_data(as_text=True)
+    chat(client, "what time does the library open?")
+    assert 'aria-label="Free spaces"' not in client.get("/bookings").get_data(as_text=True)
+
+
+
+def test_the_word_demo_appears_nowhere_on_the_site(client):
+    pages = [client.get("/login").get_data(as_text=True)]
+    login(client, "u2100001")
+    pages += [client.get(path).get_data(as_text=True) for path in ("/", "/search", "/bookings", "/profile")]
+    client.post("/logout", data={"csrf_token": token(client, "/bookings")})
+    login(client, "admin01")
+    pages += [client.get(path).get_data(as_text=True) for path in ("/admin/people", "/analytics", "/admin/outbox")]
+    for page in pages:
+        assert "demo" not in page.lower().replace("demo_day", "")

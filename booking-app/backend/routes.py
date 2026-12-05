@@ -172,6 +172,7 @@ def ask():
         chat["turns"] = (chat["turns"] + [["you", message], ["bot", answer["reply"]]])[-12:]
         chat["criteria"] = save_criteria(answer["criteria"])
         chat["pending"] = save_criteria(answer["pending"]) if answer["kind"] == "confirm" else None
+        chat["show_rooms"] = answer["kind"] == "rooms"          # a question's answer is not followed by rooms
         if answer["kind"] == "rooms" and answer["results"]:
             chat["asked"] = message                  # the request that found the rooms, for the model to learn
         session["ask"] = chat
@@ -192,7 +193,7 @@ def confirm_chat_booking():
         except (BookingError, PermissionDenied) as err:
             reply = "I could not book that. " + " ".join(getattr(err, "messages", [str(err)]))
         chat["turns"] = (chat["turns"] + [["bot", reply]])[-12:]
-        chat["pending"] = None
+        chat["pending"], chat["show_rooms"] = None, False
         session["ask"] = chat
     return redirect(_back(request.form.get("back")) + "#ask-chat")
 
@@ -203,7 +204,7 @@ def cancel_chat_booking():
     chat = session.get("ask") or {"turns": [], "criteria": {}}
     if chat.get("pending"):
         chat["turns"] = (chat["turns"] + [["bot", "Not booked. Tell me what else you need."]])[-12:]
-        chat["pending"] = None
+        chat["pending"], chat["show_rooms"] = None, True
         session["ask"] = chat
     return redirect(_back(request.form.get("back")) + "#ask-chat")
 

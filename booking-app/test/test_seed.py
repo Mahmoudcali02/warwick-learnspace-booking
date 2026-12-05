@@ -5,7 +5,7 @@ from backend.config import Rules
 from backend.database import Database
 from backend.models import to_dt
 from backend.repositories import ResourceRepository, UserRepository
-from backend.seed import demo_day_for, seed, term_start_for
+from backend.seed import demo_day_for, rename_sample_people, seed, term_start_for
 from backend.services import access_problem
 
 
@@ -97,3 +97,19 @@ def test_sample_data_has_graduates_for_the_retention_demo():
     recent = db.one("SELECT COUNT(*) FROM users WHERE graduated_on > date(?, '-365 days')",
                     (info["term_start"].isoformat(),))[0]
     assert old > 0 and recent > 0
+
+def test_sample_people_have_ordinary_names():
+    db, _ = seeded()
+    names = [UserRepository(db).by_university_id(uid).full_name for uid in ("u2100001", "staff01", "admin01")]
+    assert names == ["Aisha Khan", "Daniel Brooks", "Sarah Mitchell"]
+
+
+def test_an_older_database_gets_the_new_names_and_keeps_its_bookings():
+    db, _ = seeded()
+    db.execute("UPDATE users SET full_name = 'Demo Student', email = 'demo.student@example.ac.uk' "
+               "WHERE university_id = 'u2100001'")
+    before = db.one("SELECT COUNT(*) FROM bookings")[0]
+    rename_sample_people(db)
+    user = UserRepository(db).by_university_id("u2100001")
+    assert (user.full_name, user.email) == ("Aisha Khan", "aisha.khan@example.ac.uk")
+    assert db.one("SELECT COUNT(*) FROM bookings")[0] == before
