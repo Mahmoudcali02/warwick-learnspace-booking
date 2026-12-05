@@ -103,7 +103,7 @@ def init_app(app) -> None:
             return {"chat_on": False}
         chat = session.get("ask") or {"turns": [], "criteria": {}}
         answer = None
-        if chat["turns"] and chat["criteria"].get("start"):
+        if chat["turns"] and chat["criteria"].get("start") and chat.get("show_rooms", True):
             answer = get_service().ask(user, "", load_criteria(chat["criteria"]))
         here = request.full_path if request.query_string else request.path
         pending = load_criteria(chat["pending"]) if chat.get("pending") else None

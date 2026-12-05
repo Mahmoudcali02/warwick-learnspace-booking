@@ -4,7 +4,7 @@ import os
 from backend import create_app
 from backend.config import Settings
 from backend.database import Database
-from backend.seed import seed
+from backend.seed import rename_sample_people, seed
 
 settings = Settings()
 if not os.path.exists(settings.database):
@@ -17,6 +17,7 @@ if not os.path.exists(settings.database):
 else:
     db = Database(settings.database)
     db.init_schema()      # adds any new tables, such as the waitlist, to an existing database
+    rename_sample_people(db)
     db.close()
 
 app = create_app(settings)

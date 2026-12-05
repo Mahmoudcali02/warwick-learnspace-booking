@@ -22,11 +22,6 @@
       <label>Password <input name="password" type="password" autocomplete="current-password" required></label>
       <button class="btn" type="submit">Sign in</button>
     </form>
-    <div class="alert info" style="margin-top:20px;font-size:13px">
-      <strong>Demo accounts</strong> (password <code>demo123</code>):
-      <code>u2100001</code> student, <code>staff01</code> staff,
-      <code>admin01</code> administrator. All data is synthetic.
-    </div>
     {% else %}
     <p class="lead">Washington Space uses Warwick single sign on. Your password is checked by the university, never by this app.</p>
     <a class="btn" style="margin-top:20px" href="{{ strategy.sign_on_url }}">Sign in with your Warwick account</a>

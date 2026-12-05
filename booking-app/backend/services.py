@@ -714,12 +714,24 @@ class BookingService:
         if start <= now:
             answer["reply"] = "That time has already passed. Try a later time or another day."
             return answer
+        longest = self.rules.max_hours_by_type.get(wanted.get("type_name"), self.rules.max_hours)
+        note = ""
+        if end - start > timedelta(hours=longest):           # fix it now, not when they press Confirm
+            end = start + timedelta(hours=longest)
+            wanted["end"] = end.time()
+            answer.update(end=end)
+            note = f"A booking can last at most {longest:g} hours, so I looked at {start:%H:%M} to {end:%H:%M}. "
+        elif end - start < timedelta(hours=self.rules.min_hours):
+            end = start + timedelta(hours=self.rules.min_hours)
+            wanted["end"] = end.time()
+            answer.update(end=end)
+            note = f"A booking lasts at least {self.rules.min_hours:g} hour, so I looked at {start:%H:%M} to {end:%H:%M}. "
         when = f"{start:%a %d %b}, {start:%H:%M} to {end:%H:%M}"
         who = f" for {wanted['people']}" if wanted.get("people") else ""
         answer["results"] = self._matching(user, wanted, start, end)
         if answer["results"]:
             n = len(answer["results"])
-            answer["reply"] = f"{n} space{'s are' if n > 1 else ' is'} free{who} on {when}."
+            answer["reply"] = note + f"{n} space{'s are' if n > 1 else ' is'} free{who} on {when}."
             return answer
         for hours in (1, -1, 2, -2, 3, -3):
             s2, e2 = start + timedelta(hours=hours), end + timedelta(hours=hours)
@@ -729,7 +741,7 @@ class BookingService:
                     answer["alternatives"].append({"start": s2, "end": e2, "results": more})
                     if len(answer["alternatives"]) == 2:
                         break
-        answer["reply"] = f"Nothing that matches is free{who} on {when}."
+        answer["reply"] = note + f"Nothing that matches is free{who} on {when}."
         if answer["alternatives"]:
             first = answer["alternatives"][0]
             answer["reply"] += f" The nearest free time is {first['start']:%H:%M} to {first['end']:%H:%M}."
@@ -772,6 +784,11 @@ class BookingService:
             return answer
         room = choice["resource"]
         reason = "Group project work" if (wanted.get("people") or 1) > 1 else "Individual study"
+        try:                                    # every booking rule is checked before asking to confirm
+            self.validate(Booking(None, user.user_id, room.resource_id, CONFIRMED, reason, start, end), user)
+        except BookingError as err:
+            answer.update(results=[], reply="I cannot book that. " + " ".join(err.messages))
+            return answer
         answer.update(kind="confirm", results=[], pending={"resource_id": room.resource_id, "start": start, "end": end,
                                                           "reason": reason},
                       reply=f"Book {room.name}, {start:%a %d %b}, {start:%H:%M} to {end:%H:%M}, for {reason.lower()}?")

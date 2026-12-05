@@ -15,6 +15,21 @@ from .models import to_text
 from .repositories import ReferenceRepository, ResourceRepository, UserRepository
 
 DEMO_PASSWORD = "demo123"
+
+# the three sign in accounts used to show the system. Invented names, no real people.
+SAMPLE_PEOPLE = {
+    "u2100001": ("Aisha Khan", "aisha.khan@example.ac.uk"),
+    "staff01": ("Daniel Brooks", "daniel.brooks@example.ac.uk"),
+    "admin01": ("Sarah Mitchell", "sarah.mitchell@example.ac.uk"),
+}
+
+
+def rename_sample_people(db) -> None:
+    """Databases made before the sample accounts had ordinary names get them now. Bookings are kept."""
+    with db.transaction():
+        for university_id, (name, email) in SAMPLE_PEOPLE.items():
+            db.execute("UPDATE users SET full_name = ?, email = ? WHERE university_id = ? AND full_name LIKE 'Demo %'",
+                       (name, email, university_id))
 TERM_WEEKS = 11
 DEADLINE_WEEKS = (6, 10)
 
@@ -84,11 +99,11 @@ def seed(db: Database, today: date | None = None, students: int = 160, rng_seed:
 
     shared_hash = generate_password_hash(DEMO_PASSWORD)      # hashed once, used for every demo user
     demo_ids = {
-        "student": users.add("u2100001", "Demo Student", "demo.student@example.ac.uk", "student",
+        "student": users.add("u2100001", *SAMPLE_PEOPLE["u2100001"], "student",
                              course_id=course_ids["MSc Applied AI"], password_hash=shared_hash),
-        "staff": users.add("staff01", "Demo Staff", "demo.staff@example.ac.uk", "staff",
+        "staff": users.add("staff01", *SAMPLE_PEOPLE["staff01"], "staff",
                            password_hash=shared_hash),
-        "admin": users.add("admin01", "Demo Admin", "demo.admin@example.ac.uk", "admin",
+        "admin": users.add("admin01", *SAMPLE_PEOPLE["admin01"], "admin",
                            password_hash=shared_hash),
     }
     course_names = [c[0] for c in COURSES]

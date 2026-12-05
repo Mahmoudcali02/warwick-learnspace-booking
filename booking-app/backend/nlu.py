@@ -63,11 +63,20 @@ ROOM_QUESTIONS = ["is {r} step free", "how many people fit in {r}", "where is {r
                   "how many seats does {r} have", "tell me about {r}", "is {r} accessible"]
 
 
+def _hours_text(table: dict) -> str:
+    """Opening hours in plain words: "study rooms ... are open all day, support sessions 9:00 to 17:00 ..."."""
+    names = {"default": "study rooms, computer labs, group spaces and equipment"}
+    parts = []
+    for type_name, (opens, closes) in table.items():
+        name = names.get(type_name, type_name.lower() + "s")
+        parts.append(f"{name} are open all day" if (opens, closes) == (0, 24) else f"{name} {opens}:00 to {closes}:00")
+    return ", ".join(parts[:-1]) + " and " + parts[-1] if len(parts) > 1 else parts[0]
+
+
 def knowledge(rules) -> list:
     """The help entries, written from the live booking rules so the answers stay true if a rule changes."""
     hours = lambda t: "{:g} hours".format(rules.max_hours_by_type.get(t, rules.max_hours))
-    opening = "; ".join(f"{t}s {a}:00 to {b}:00" for t, (a, b) in rules.term_hours.items()) \
-        if isinstance(rules.term_hours, dict) else ""
+    opening = f"In term time, {_hours_text(rules.term_hours)}. In the vacation, {_hours_text(rules.vacation_hours)}."
     return [
         ("Booking length", f"Bookings last from {rules.min_hours:g} hour up to {rules.max_hours:g} hours, on the half "
          f"hour. Computer labs allow up to {hours('Computer lab')} and equipment up to {hours('Equipment')}.",
@@ -97,7 +106,7 @@ def knowledge(rules) -> list:
          "email and an offer on the site, held for 30 minutes. Accept it or say no thanks, and it passes on.",
          ["how does the waitlist work", "what is the waiting list", "the room is taken what can i do",
           "can i wait for a room", "how do i join the waitlist"]),
-        ("Opening hours", f"In term time: {opening}. Hours are shorter in the vacation.",
+        ("Opening hours", opening,
          ["when does the library open", "opening hours", "what time do rooms close", "is it open on sunday",
           "how late can i book", "when do labs open", "what are the opening times"]),
         ("Your data", "Washington Space stores your ID, name, email, course, bookings and check ins. Only you and the "

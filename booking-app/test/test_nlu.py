@@ -184,3 +184,23 @@ def test_an_unknown_room_is_said_plainly(world):
 def test_book_with_nothing_searched_yet_asks_what_you_need(world):
     answer = ask(world, "book it")
     assert answer["kind"] == "rooms" and "What would you like to book" in answer["reply"]
+
+
+# answers stay readable and requests that break a rule are fixed before booking
+def test_opening_hours_are_said_in_plain_words(world):
+    answer = ask(world, "What time does the library open?")
+    assert answer["kind"] == "answer" and "default" not in answer["reply"]
+    assert "open all day" in answer["reply"] and "lecture rooms 8:00 to 21:00" in answer["reply"]
+
+
+def test_a_request_longer_than_allowed_is_shortened_and_said(world):
+    answer = ask(world, "study room for 2 wednesday 12 to 4")
+    assert "at most 2 hours" in answer["reply"]
+    assert (answer["start"], answer["end"]) == (at("12:00"), at("14:00")) and answer["results"]
+
+
+def test_book_the_first_one_checks_the_rules_before_asking_to_confirm(world):
+    first = ask(world, "study room for 2 wednesday 12 to 2")
+    too_far = dict(first["criteria"], day=at("10:00", "2027-03-01").date())                  # beyond 30 days
+    answer = ask(world, "book the first one", previous=too_far)
+    assert answer["kind"] != "confirm" and "30 days" in answer["reply"]
