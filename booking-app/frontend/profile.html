@@ -44,6 +44,28 @@
     <section class="card" id="friends" aria-labelledby="friends-h">
       <h2 id="friends-h">Friends board</h2>
       <p class="foot" style="margin:0 0 10px">Hours studied this month. Friends appear once you have both added each other.</p>
+      {% if requests %}
+      <div class="requests">
+        <p class="requests-title">Friend requests</p>
+        {% for r in requests %}
+        <div class="request">
+          <span class="mono-id">{{ r.university_id }} wants to add you</span>
+          <div class="request-actions">
+            <form method="post" action="{{ url_for('main.accept_friend') }}">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <input type="hidden" name="university_id" value="{{ r.university_id }}">
+              <button class="btn small" type="submit">Accept<span class="sr-only"> {{ r.university_id }}</span></button>
+            </form>
+            <form method="post" action="{{ url_for('main.decline_friend') }}">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <input type="hidden" name="university_id" value="{{ r.university_id }}">
+              <button class="btn ghost small" type="submit">Decline<span class="sr-only"> {{ r.university_id }}</span></button>
+            </form>
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+      {% endif %}
       <ol class="board">
         {% for row in friends.board %}
         <li class="{{ 'me' if row.is_me }}">

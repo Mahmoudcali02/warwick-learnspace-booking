@@ -151,3 +151,11 @@ CREATE TABLE IF NOT EXISTS chat_examples (
     resource_id INTEGER NOT NULL REFERENCES resources(resource_id),
     created_at  TEXT NOT NULL
 );
+
+-- Friend requests the person said no to. The request is hidden from them, and the sender is not told.
+CREATE TABLE IF NOT EXISTS friend_declines (
+    user_id        INTEGER NOT NULL REFERENCES users(user_id),
+    requester_uid  TEXT NOT NULL,
+    declined_at    TEXT NOT NULL,
+    PRIMARY KEY (user_id, requester_uid)
+);

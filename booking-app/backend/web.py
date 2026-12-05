@@ -95,6 +95,13 @@ def init_app(app) -> None:
         return {"open_offers": get_service().my_offers(user) if user else []}
 
     @app.context_processor
+    def friend_request_dot():
+        """A dot on the avatar on every page while a friend request is waiting."""
+        user = current_user() if request.endpoint and request.endpoint != "static" else None
+        waiting = bool(user and user.role == "student" and get_service().friend_requests(user))
+        return {"has_friend_request": waiting}
+
+    @app.context_processor
     def floating_chat():
         """Ask Washington Space on every page: the conversation so far and the rooms for the latest request.
         The rooms are worked out again on each page, so they are never out of date."""
