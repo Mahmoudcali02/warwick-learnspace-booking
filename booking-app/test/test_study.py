@@ -106,3 +106,33 @@ def test_booked_hours_this_month_are_shown_beside_studied_hours(world):
     world["service"].create(world["get"]("student"), make(world, day="2026-11-27", start="14:00", end="16:00"))
     s = summary(world)
     assert s["hours_month"] == 2 and s["booked_hours_month"] == 5
+
+
+# friend requests: the other student sees them and decides
+def requests(world, who):
+    return [(r["university_id"], r["name"]) for r in world["service"].friend_requests(world["get"](who))]
+
+
+def test_the_other_student_sees_the_request(world):
+    world["service"].add_friend(world["get"]("student"), "u2100002")
+    assert requests(world, "student2") == [("u2100001", "Student One")]
+    assert requests(world, "student") == []
+
+
+def test_accepting_puts_you_both_on_each_others_board(world):
+    world["service"].add_friend(world["get"]("student"), "u2100002")
+    world["service"].accept_friend(world["get"]("student2"), "u2100001")
+    assert board(world) == [("Student One", 0), ("Student Two", 0)] and requests(world, "student2") == []
+
+
+def test_declining_hides_the_request_quietly(world):
+    world["service"].add_friend(world["get"]("student"), "u2100002")
+    world["service"].decline_friend(world["get"]("student2"), "u2100001")
+    assert requests(world, "student2") == []
+    assert world["service"].friends_board(world["get"]("student"))["waiting"] == ["u2100002"]   # not told
+    assert board(world) == [("Student One", 0)]
+
+
+def test_only_real_requests_can_be_accepted(world):
+    world["service"].accept_friend(world["get"]("student2"), "u2100001")              # nobody asked
+    assert board(world, "student2") == [("Student Two", 0)]

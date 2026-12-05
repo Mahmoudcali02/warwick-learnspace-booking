@@ -130,7 +130,8 @@ def profile():
     return render_template("profile.html", summary=service.profile_summary(user),
                            role_name=ROLE_NAMES.get(user.role, user.role), waitlist=service.my_waitlist(user),
                            study=service.study_summary(user) if user.role == "student" else None,
-                           friends=service.friends_board(user) if user.role == "student" else None)
+                           friends=service.friends_board(user) if user.role == "student" else None,
+                           requests=service.friend_requests(user) if user.role == "student" else [])
 
 
 @bp.route("/profile/friends", methods=["POST"])
@@ -140,6 +141,22 @@ def add_friend():
         flash(get_service().add_friend(current_user(), request.form.get("university_id", "")), "success")
     except InvalidInput as err:
         flash(" ".join(err.messages), "error")
+    return redirect(url_for("main.profile") + "#friends")
+
+
+@bp.route("/profile/friends/accept", methods=["POST"])
+@roles_required("student")
+def accept_friend():
+    get_service().accept_friend(current_user(), request.form.get("university_id", ""))
+    flash("You are now study friends. You both appear on each other's board.", "success")
+    return redirect(url_for("main.profile") + "#friends")
+
+
+@bp.route("/profile/friends/decline", methods=["POST"])
+@roles_required("student")
+def decline_friend():
+    get_service().decline_friend(current_user(), request.form.get("university_id", ""))
+    flash("Request declined.", "success")
     return redirect(url_for("main.profile") + "#friends")
 
 

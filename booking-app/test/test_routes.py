@@ -717,3 +717,17 @@ def test_greetings_use_the_signed_in_university_id(client):
     login(client, "u2100001")
     page = client.get("/").get_data(as_text=True)
     assert "Hi, u2100001" in page and "Hi u2100001. Tell me what you need" in page
+
+
+def test_friend_requests_appear_for_the_other_student(client):
+    login(client, "u2100001")
+    client.post("/profile/friends", data={"university_id": "u19971960", "csrf_token": token(client, "/profile")})
+    client.post("/logout", data={"csrf_token": token(client, "/profile")})
+    login(client, "u19971960")
+    page = client.get("/").get_data(as_text=True)
+    assert 'class="avatar student has-request"' in page                                # a dot on every page
+    page = client.get("/profile").get_data(as_text=True)
+    assert "Friend requests" in page and "u2100001 wants to add you" in page
+    page = client.post("/profile/friends/accept", data={"university_id": "u2100001", "csrf_token": token(client, "/profile")},
+                       follow_redirects=True).get_data(as_text=True)
+    assert "Friend requests" not in page and "Aisha Khan" in page

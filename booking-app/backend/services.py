@@ -413,6 +413,20 @@ class BookingService:
         self.friends.add(user.user_id, friend, self.clock())
         return "Saved. They will appear on your board once they add you back."
 
+    def friend_requests(self, user: User) -> list:
+        """Students who added this person and are waiting for an answer."""
+        return [{"university_id": uid, "name": name} for uid, name in self.friends.requests_for(user.user_id)]
+
+    def accept_friend(self, user: User, university_id: str) -> None:
+        """Yes: add them back, so both appear on each other's board. Only real requests count."""
+        uid = (university_id or "").strip().lower()
+        if any(r["university_id"].lower() == uid for r in self.friend_requests(user)):
+            self.friends.add(user.user_id, uid, self.clock())
+
+    def decline_friend(self, user: User, university_id: str) -> None:
+        """No: hide the request. The sender is not told, so it never becomes awkward."""
+        self.friends.decline(user.user_id, (university_id or "").strip().lower(), self.clock())
+
     def remove_friend(self, user: User, university_id: str) -> None:
         self.friends.remove(user.user_id, (university_id or "").strip().lower())
 

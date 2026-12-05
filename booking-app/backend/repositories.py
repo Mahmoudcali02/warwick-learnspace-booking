@@ -513,6 +513,23 @@ class FriendRepository:
         return [r[0] for r in self.db.query(
             "SELECT friend_uid FROM study_friends WHERE user_id = ? ORDER BY added_at", (user_id,))]
 
+    def requests_for(self, user_id: int) -> list:
+        """People who added this person, that this person has not added back or declined."""
+        return [(r[0], r[1]) for r in self.db.query(
+            "SELECT u.university_id, u.full_name FROM study_friends theirs "
+            "JOIN users me ON me.user_id = ? AND theirs.friend_uid = me.university_id "
+            "JOIN users u ON u.user_id = theirs.user_id "
+            "WHERE NOT EXISTS (SELECT 1 FROM study_friends mine WHERE mine.user_id = me.user_id "
+            "                  AND mine.friend_uid = u.university_id) "
+            "AND NOT EXISTS (SELECT 1 FROM friend_declines d WHERE d.user_id = me.user_id "
+            "                AND d.requester_uid = u.university_id) "
+            "ORDER BY theirs.added_at", (user_id,))]
+
+    def decline(self, user_id: int, requester_uid: str, now) -> None:
+        with self.db.transaction():
+            self.db.execute("INSERT OR IGNORE INTO friend_declines(user_id, requester_uid, declined_at) VALUES (?, ?, ?)",
+                            (user_id, requester_uid, to_text(now)))
+
     def mutual(self, user_id: int) -> list:
         """User ids of people this person added who also added them back."""
         return [r[0] for r in self.db.query(

@@ -222,6 +222,13 @@ dl.details dd { margin: 0; overflow-wrap: anywhere; font-weight: 600; }
 .board .rank { width: 22px; text-align: center; font-weight: 700; color: #8A3BA3; }
 .board .who { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .board .hrs { white-space: nowrap; }
+.requests { background: #FBF3FD; border: 2px solid #D9A8E8; border-radius: 14px; padding: 10px 12px; margin-bottom: 12px; }
+.requests-title { font-weight: 700; margin: 0 0 6px; font-size: 14px; }
+.request { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 0; font-size: 14px; }
+.request-actions { display: flex; gap: 6px; }
+a.avatar.has-request { position: relative; }
+a.avatar.has-request::after { content: ""; position: absolute; top: -1px; right: -1px; width: 12px; height: 12px;
+                              border-radius: 50%; background: #E5484D; box-shadow: 0 0 0 2px #fff; }
 .waiting { list-style: none; margin: 0; padding: 0; font-size: 14px; }
 .waiting li { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .addfriend { display: flex; gap: 8px; margin-top: 12px; }
