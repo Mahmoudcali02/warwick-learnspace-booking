@@ -80,7 +80,7 @@ def test_student_search_shows_free_rooms(client):
 def test_student_home_is_a_dashboard_of_their_own_bookings(client):
     login(client, "u2100001")
     page = client.get("/").get_data(as_text=True)
-    assert "Hi, Aisha" in page and "theme.css" in page
+    assert "Hi, u2100001" in page and "theme.css" in page
     assert "Hours booked in November" in page and 'aria-label="November: bookings on the' in page
     assert "Attendance 67 percent" in page             # 2 attended, 1 no show in the seed
     assert "Group Space G.12" in page                   # the next booking
@@ -90,7 +90,7 @@ def test_student_home_is_a_dashboard_of_their_own_bookings(client):
 def test_every_role_gets_the_same_theme(client):
     login(client, "staff01")
     page = client.get("/").get_data(as_text=True)          # staff get the home dashboard too
-    assert "Hi, Daniel" in page and "theme.css" in page and "Lecture room" in page
+    assert "Hi, staff01" in page and "theme.css" in page and "Lecture room" in page
     client.post("/logout", data={"csrf_token": token(client, "/")})
     login(client, "admin01")
     assert client.get("/").headers["Location"] == "/bookings"     # the administrator starts on Manage bookings
@@ -711,3 +711,9 @@ def test_the_word_demo_appears_nowhere_on_the_site(client):
     pages += [client.get(path).get_data(as_text=True) for path in ("/admin/people", "/analytics", "/admin/outbox")]
     for page in pages:
         assert "demo" not in page.lower().replace("demo_day", "")
+
+
+def test_greetings_use_the_signed_in_university_id(client):
+    login(client, "u2100001")
+    page = client.get("/").get_data(as_text=True)
+    assert "Hi, u2100001" in page and "Hi u2100001. Tell me what you need" in page
