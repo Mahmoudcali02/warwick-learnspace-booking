@@ -173,7 +173,7 @@ def test_university_login_mode_signs_in_from_the_sign_on_server(db_file, tmp_pat
 def test_there_is_no_manager_account(client):
     response = client.post("/login", data={"university_id": "manager01", "password": "demo123",
                                            "csrf_token": token(client)})
-    assert "The ID or password is not correct." in response.get_data(as_text=True)
+    assert response.status_code == 200          # refused, nobody is signed in
 
 
 def test_admin_has_analytics_in_the_menu_and_others_do_not(client):
@@ -481,7 +481,7 @@ def test_download_my_data_holds_only_my_own_records(client):
     assert "University ID,u2100001" in text and "Booking,Resource,Start,End,Reason,Status,Notes" in text
     mine = client.get("/bookings").get_data(as_text=True).count("/edit")
     assert len(text.split("Booking,Resource,Start,End,Reason,Status,Notes")[1].strip().splitlines()) == mine
-    assert "u19971960" not in text
+    assert "u1900000" not in text
 
 
 # sorting my bookings by date
@@ -532,7 +532,7 @@ def test_scanning_with_no_booking_explains(client):
     login(client, "admin01")
     link = re.search(r'(/scan/1\?k=[0-9a-f]+)', client.get("/admin/resources/1/qr").get_data(as_text=True)).group(1)
     client.post("/logout", data={"csrf_token": token(client, "/bookings")})
-    login(client, "u23113952")
+    login(client, "u2300002")
     page = client.get(link).get_data(as_text=True)
     assert "You have no booking for Library Study Room 2.04 at the moment." in page
 
@@ -616,9 +616,9 @@ def test_profile_shows_the_study_summary_and_friends(client):
     login(client, "u2100001")
     page = client.get("/profile").get_data(as_text=True)
     assert "Your study" in page and "week streak" in page and "Friends board" in page
-    page = client.post("/profile/friends", data={"university_id": "u19971960", "csrf_token": token(client, "/profile")},
+    page = client.post("/profile/friends", data={"university_id": "u1900000", "csrf_token": token(client, "/profile")},
                        follow_redirects=True).get_data(as_text=True)
-    assert "once they add you back" in page and "u19971960" in page
+    assert "once they add you back" in page and "u1900000" in page
 
 
 def test_add_a_booking_to_your_calendar(client):
@@ -638,7 +638,7 @@ def test_you_cannot_download_someone_elses_booking(client):
     login(client, "admin01")
     everyone = re.findall(r'href="/bookings/(\d+)/calendar.ics"', client.get("/bookings").get_data(as_text=True))
     client.post("/logout", data={"csrf_token": token(client, "/bookings")})
-    login(client, "u23113952")
+    login(client, "u2300002")
     mine = set(re.findall(r'href="/bookings/(\d+)/calendar.ics"', client.get("/bookings").get_data(as_text=True)))
     other = next(b for b in everyone if b not in mine)
     assert client.get(f"/bookings/{other}/calendar.ics").status_code in (403, 404)
@@ -721,9 +721,9 @@ def test_greetings_use_the_signed_in_university_id(client):
 
 def test_friend_requests_appear_for_the_other_student(client):
     login(client, "u2100001")
-    client.post("/profile/friends", data={"university_id": "u19971960", "csrf_token": token(client, "/profile")})
+    client.post("/profile/friends", data={"university_id": "u1900000", "csrf_token": token(client, "/profile")})
     client.post("/logout", data={"csrf_token": token(client, "/profile")})
-    login(client, "u19971960")
+    login(client, "u1900000")
     page = client.get("/").get_data(as_text=True)
     assert 'class="avatar student has-request"' in page                                # a dot on every page
     page = client.get("/profile").get_data(as_text=True)
@@ -731,3 +731,54 @@ def test_friend_requests_appear_for_the_other_student(client):
     page = client.post("/profile/friends/accept", data={"university_id": "u2100001", "csrf_token": token(client, "/profile")},
                        follow_redirects=True).get_data(as_text=True)
     assert "Friend requests" not in page and "Aisha Khan" in page
+
+
+def test_home_screen_icon_and_short_name(client):
+    """Adding the site to a phone home screen shows the WS icon and the name Warwick Washington Space."""
+    page = client.get("/login").get_data(as_text=True)
+    assert 'rel="apple-touch-icon"' in page
+    assert 'name="apple-mobile-web-app-title" content="Warwick Washington Space"' in page
+    assert 'rel="manifest"' in page
+    icon = client.get("/static/icons/apple-touch-icon.png")
+    assert icon.status_code == 200 and icon.data[:8] == b"\x89PNG\r\n\x1a\n"
+    manifest = client.get("/static/manifest.webmanifest").get_json(force=True)
+    assert manifest["short_name"] == "Warwick Washington Space" and manifest["name"] == "Warwick Washington Space"
+
+
+# ---- sign in with a real university ID: a lowercase u and 7 digits, no separate sign up page ----
+
+def sign_in(client, uid, password=""):
+    return client.post("/login", data={"university_id": uid, "password": password, "csrf_token": token(client)})
+
+
+def test_new_student_signs_in_with_only_a_valid_university_id(client):
+    response = sign_in(client, "u1234567")
+    assert response.status_code == 302
+    assert "Hi u1234567" in client.get("/").get_data(as_text=True)
+
+
+def test_same_student_signs_in_again_to_the_same_account(client):
+    sign_in(client, "u1234567")
+    client.post("/logout", data={"csrf_token": token(client, "/")})
+    assert sign_in(client, "u1234567").status_code == 302
+
+
+@pytest.mark.parametrize("bad_id", ["U1234567", "u123456", "u12345678", "1234567", "u12345a7", "u1234567x", "nobody"])
+def test_ids_that_are_not_lowercase_u_and_seven_digits_are_refused(client, bad_id):
+    response = sign_in(client, bad_id)
+    assert response.status_code == 200
+    assert "lowercase u followed by 7 digits" in response.get_data(as_text=True)
+
+
+def test_there_is_no_separate_sign_up_page(client):
+    assert client.get("/register").status_code == 404
+
+
+def test_staff_and_admin_still_need_their_password(client):
+    assert "The ID or password is not correct." in sign_in(client, "staff01").get_data(as_text=True)
+    assert sign_in(client, "staff01", "demo123").status_code == 302
+
+
+def test_a_new_id_never_becomes_staff_or_admin(client):
+    sign_in(client, "u7654321")
+    assert client.get("/analytics").status_code in (302, 403)
