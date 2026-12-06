@@ -15,11 +15,11 @@
   <div class="card login">
     <h1>Sign in</h1>
     {% if strategy.uses_form %}
-    <p class="lead">Use your university ID and password.</p>
+    <p class="lead">Sign in with your university ID, a lowercase u followed by 7 digits, for example u1234567.</p>
     <form method="post" style="display:flex;flex-direction:column;gap:14px;margin-top:20px">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <label>University ID <input name="university_id" autocomplete="username" required autofocus></label>
-      <label>Password <input name="password" type="password" autocomplete="current-password" required></label>
+      <label>University ID <input name="university_id" placeholder="u1234567" autocomplete="username" required autofocus></label>
+      <label>Password <small>(staff and admin only)</small> <input name="password" type="password" autocomplete="current-password"></label>
       <button class="btn" type="submit">Sign in</button>
     </form>
     {% else %}

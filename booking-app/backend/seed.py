@@ -111,7 +111,9 @@ def seed(db: Database, today: date | None = None, students: int = 160, rng_seed:
     student_ids, student_dept = [], {}
     for i in range(students):
         course = rng.choices(course_names, COURSE_WEIGHTS)[0]
-        uid = f"u{rng.randint(19, 23)}{rng.randint(0, 99999):05d}{i % 10}"
+        year = rng.randint(19, 23)
+        rng.randint(0, 99999)                      # keeps the random stream, so the rest of the sample data is unchanged
+        uid = f"u{year}{i:05d}"                    # a lowercase u and 7 digits, like a real ID
         student_ids.append(users.add(uid, f"Sample Student {i + 1}", f"student{i + 1}@example.ac.uk",
                                      "student", course_id=course_ids[course], password_hash=shared_hash))
         student_dept[student_ids[-1]] = course_dept[course]

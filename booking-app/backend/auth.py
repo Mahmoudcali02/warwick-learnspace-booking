@@ -1,6 +1,7 @@
 """Sign in and sign out. How a person proves who they are is decided by the login strategy (login.py)."""
 from flask import Blueprint, current_app, flash, redirect, render_template, request, session, url_for
 
+from .login import valid_university_id
 from .repositories import UserRepository
 from .web import get_db
 
@@ -28,7 +29,11 @@ def login():
             user = strategy.authenticate(request, users)
             if user:
                 return _start_session(user)
-            flash("The ID or password is not correct.", "error")   # same message for both, on purpose
+            wanted = request.form.get("university_id", "").strip()
+            if not valid_university_id(wanted) and not users.by_university_id(wanted):
+                flash("Your university ID must be a lowercase u followed by 7 digits, for example u1234567.", "error")
+            else:
+                flash("The ID or password is not correct.", "error")   # same message for both, on purpose
     else:
         user = strategy.authenticate(request, users)                 # identity from the sign on server
         if user:
@@ -40,3 +45,4 @@ def login():
 def logout():
     session.clear()
     return redirect(url_for("auth.login"))
+

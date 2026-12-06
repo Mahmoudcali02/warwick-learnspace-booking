@@ -4,20 +4,40 @@ The prototype uses DemoLogin: a university ID and a password checked against a s
 When Warwick IT connect the system to single sign on (ticket INC1590275), set BOOKING_LOGIN=university
 and nothing else in the app has to change, because every page only asks the strategy for a user.
 """
-from werkzeug.security import check_password_hash
+import re
+import secrets
+
+from werkzeug.security import check_password_hash, generate_password_hash
+
+UNIVERSITY_ID = re.compile(r"u\d{7}")
+
+
+def valid_university_id(value) -> bool:
+    """A university ID is a lowercase u followed by exactly 7 digits, for example u1234567."""
+    return isinstance(value, str) and UNIVERSITY_ID.fullmatch(value) is not None
 
 
 class DemoLogin:
-    """University ID and password, checked against the hash stored in our own users table."""
+    """Students sign in with only their university ID, which must be a lowercase u and 7 digits.
+    The first sign in creates their student account. Staff and admin accounts are never created
+    this way and always need their password."""
     name = "demo"
     uses_form = True
 
     def authenticate(self, request, users):
         university_id = request.form.get("university_id", "").strip()
-        stored = users.password_hash(university_id)
-        if stored and check_password_hash(stored, request.form.get("password", "")):
-            return users.by_university_id(university_id)
-        return None
+        existing = users.by_university_id(university_id)
+        if existing and existing.role != "student":
+            stored = users.password_hash(university_id)
+            ok = stored and check_password_hash(stored, request.form.get("password", ""))
+            return existing if ok else None
+        if not valid_university_id(university_id):
+            return None
+        if existing:
+            return existing if users.password_hash(university_id) else None      # None when switched off
+        users.add(university_id, university_id, f"{university_id}@example.ac.uk", "student",
+                  password_hash=generate_password_hash(secrets.token_hex(16)))     # nobody knows this password
+        return users.by_university_id(university_id)
 
 
 class UniversityLogin:
