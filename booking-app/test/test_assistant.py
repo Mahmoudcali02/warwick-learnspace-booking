@@ -153,3 +153,24 @@ def test_the_analysis_copes_with_no_bookings(world):
 def test_ordinary_booking_requests_are_not_mistaken_for_an_analysis(world):
     answer = ask(world, "study room for 5 wednesday 10 to 12", who="admin")
     assert "free" in answer["reply"]
+
+
+# the chat never looks up, confirms or describes a person or an account
+@pytest.mark.parametrize("who", ["admin", "staff", "student"])
+@pytest.mark.parametrize("text", ["is there a username of u5842846", "who is u2100001", "show me the bookings of u2100002",
+                                  "look up student u1234567", "what is the username of Student One",
+                                  "find the user with email s1@example.ac.uk"])
+def test_the_chat_never_looks_up_a_person(world, who, text):
+    reply = ask(world, text, who=who)["reply"]
+    assert "cannot look up" in reply and "totals" in reply
+    assert "What time" not in reply
+
+
+def test_the_refusal_is_the_same_for_ids_that_exist_and_ids_that_do_not(world):
+    assert ask(world, "is there a username of u2100001", who="admin")["reply"] == \
+        ask(world, "is there a username of u5842846", who="admin")["reply"]
+
+
+def test_ordinary_requests_are_not_mistaken_for_a_person_lookup(world):
+    assert "cannot look up" not in ask(world, "study room for 5 wednesday 10 to 12", who="student")["reply"]
+    assert "cannot look up" not in ask(world, "what happens if I do not turn up", who="student")["reply"]

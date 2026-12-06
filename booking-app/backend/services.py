@@ -670,6 +670,13 @@ class BookingService:
     ANALYSE = re.compile(r"\b(analy[sz]e|analysis|insights?|statistics|stats|trends?|report)\b", re.I)
     ABOUT_DATA = re.compile(r"\b(admin|data|bookings?|usage|no[ -]?shows?|utili[sz]ation|analytics|demand)\b", re.I)
 
+    # a university ID, or words asking about a person or an account. The chat never answers these.
+    PERSON_LOOKUP = re.compile(
+        r"\bu\d{7}\b|\b(username|user ?name|user id|look ?up (a |the )?(student|user|person|account)|"
+        r"find (a |the )?(student|user|person|account)|(email|account) of|bookings? of)\b|@", re.I)
+    NO_PEOPLE = ("I cannot look up, confirm or describe any person or account, including whether an ID exists. "
+                 "I only share totals. Ask me about bookings, no shows or demand, or tell me what space you need.")
+
     def _admin_summary(self, user: User, answer: dict) -> dict:
         """Totals only: counts, rates, trends and groups. Never a named person. Administrators only."""
         from . import analytics as an
@@ -721,6 +728,9 @@ class BookingService:
         found = understand(text, now.date(), ai) if text else {}
         answer = {"criteria": dict(previous or {}), "results": [], "alternatives": [], "start": None, "end": None,
                   "kind": "rooms", "source": None}
+        if text and self.PERSON_LOOKUP.search(text):
+            answer.update(kind="answer", source="Privacy", reply=self.NO_PEOPLE)
+            return answer
         if text and self.ANALYSE.search(text) and self.ABOUT_DATA.search(text):
             return self._admin_summary(user, answer)
         reading = self.assistant_model().read(text) if text else None
