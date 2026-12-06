@@ -734,15 +734,15 @@ def test_friend_requests_appear_for_the_other_student(client):
 
 
 def test_home_screen_icon_and_short_name(client):
-    """Adding the site to a phone home screen shows the WS icon and the name Warwick Washington Space."""
+    """Adding the site to a phone home screen shows the WS icon and the short name WS."""
     page = client.get("/login").get_data(as_text=True)
     assert 'rel="apple-touch-icon"' in page
-    assert 'name="apple-mobile-web-app-title" content="Warwick Washington Space"' in page
+    assert 'name="apple-mobile-web-app-title" content="WS"' in page
     assert 'rel="manifest"' in page
     icon = client.get("/static/icons/apple-touch-icon.png")
     assert icon.status_code == 200 and icon.data[:8] == b"\x89PNG\r\n\x1a\n"
     manifest = client.get("/static/manifest.webmanifest").get_json(force=True)
-    assert manifest["short_name"] == "Warwick Washington Space" and manifest["name"] == "Warwick Washington Space"
+    assert manifest["short_name"] == "WS" and manifest["name"] == "Warwick Washington Space"
 
 
 # ---- sign in with a real university ID: a lowercase u and 7 digits, no separate sign up page ----
