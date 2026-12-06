@@ -120,3 +120,36 @@ def test_everyday_phrasing(text, expected):
 
 def test_a_big_group_is_not_squeezed_into_a_small_type():
     assert "type_name" not in parse("room for 20 tomorrow 9 to 11", MONDAY)
+
+
+# the admin can ask for an analysis, in totals only
+def test_admin_can_ask_the_chat_to_analyse_the_data(world):
+    world["service"].create(world["get"]("student2"), make(world, who="student2", start="10:00", end="12:00"))
+    answer = ask(world, "analyse the admin data", who="admin")
+    assert answer["kind"] == "answer" and answer["results"] == []
+    assert "bookings" in answer["reply"] and "totals only" in answer["reply"]
+
+
+@pytest.mark.parametrize("text", ["analyse the admin data", "give me insights on bookings", "show usage statistics",
+                                  "analyze no shows", "booking report please"])
+def test_the_analysis_never_names_a_person(world, text):
+    import re
+    world["service"].create(world["get"]("student2"), make(world, who="student2", start="10:00", end="12:00"))
+    reply = ask(world, text, who="admin")["reply"]
+    assert not re.search(r"\bu\d{7}\b|staff\d|Student (One|Two|Three)|@example", reply)
+
+
+def test_a_student_cannot_get_the_admin_analysis(world):
+    answer = ask(world, "analyse the admin data", who="student")
+    assert "administrators only" in answer["reply"]
+    assert "bookings" not in answer["reply"].replace("Booking analytics", "")
+
+
+def test_the_analysis_copes_with_no_bookings(world):
+    answer = ask(world, "analyse the admin data", who="admin")
+    assert "nothing to analyse" in answer["reply"]
+
+
+def test_ordinary_booking_requests_are_not_mistaken_for_an_analysis(world):
+    answer = ask(world, "study room for 5 wednesday 10 to 12", who="admin")
+    assert "free" in answer["reply"]

@@ -4,7 +4,7 @@ Routes call this layer and never touch SQL. Each rule is a small function so it 
 """
 import re
 from dataclasses import replace
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from typing import Callable
 
 from .config import AUDIENCES, RESOURCE_TYPES, STATUSES, Rules
@@ -666,6 +666,51 @@ class BookingService:
     HELLO = ("Hi! Tell me what you need, for example: quiet room for 4 tomorrow 2 to 4. You can also ask me "
              "about the rules, like how long you can book for or what happens if you do not turn up.")
 
+    # "analyse the admin data", "give me insights on bookings": a words check, then a totals only summary
+    ANALYSE = re.compile(r"\b(analy[sz]e|analysis|insights?|statistics|stats|trends?|report)\b", re.I)
+    ABOUT_DATA = re.compile(r"\b(admin|data|bookings?|usage|no[ -]?shows?|utili[sz]ation|analytics|demand)\b", re.I)
+
+    def _admin_summary(self, user: User, answer: dict) -> dict:
+        """Totals only: counts, rates, trends and groups. Never a named person. Administrators only."""
+        from . import analytics as an
+        answer.update(kind="answer", source="Admin analytics, totals only")
+        if user.role != "admin":
+            answer["reply"] = "Booking analytics are for administrators only."
+            return answer
+        db, today = self.bookings.db, self.clock().date()
+        term_start = date.fromisoformat(db.get_meta("term_start", (today - timedelta(weeks=6)).isoformat()))
+        term_end = date.fromisoformat(db.get_meta("term_end", (today + timedelta(weeks=4)).isoformat()))
+        start, end = term_start, term_end                       # the whole term, so bookings still to come count too
+        frame = an.in_period(an.to_frame(self.bookings.all_for_analytics()), start, end)
+        k = an.kpis(frame)
+        if not k["total"]:
+            answer["reply"] = f"There are no bookings from {start:%d %b} to {end:%d %b} yet, so there is nothing to analyse."
+            return answer
+        parts = [f"From {start:%d %b} to {end:%d %b} there were {k['total']} bookings. {k['cancellation_rate']:.0%} were "
+                 f"cancelled and {k['no_show_rate']:.0%} of finished bookings were no shows, with {k['upcoming']} still to come."]
+        top = an.most_booked(frame, 3)
+        parts.append("Most booked: " + ", ".join(f"{r.resource} ({r.bookings})" for r in top.itertuples()) + ".")
+        shows = an.no_shows_by_type(frame)
+        if not shows.empty:
+            worst = shows.iloc[0]
+            parts.append(f"{worst['resource_type']} has the highest no show rate at {worst['no_show_rate']:.0%}.")
+        weeks = an.weekly_trend(frame, term_start)
+        if not weeks.empty:
+            peak = weeks.loc[weeks["bookings"].idxmax()]
+            parts.append(f"Week {int(peak['week'])} was the busiest week with {int(peak['bookings'])} bookings.")
+        util = an.utilisation(frame, self.resources.active(), start, end, self.rules)
+        low = list(util[util["band"] == "Underused"]["resource"].head(3)) if not util.empty else []
+        if low:
+            parts.append("Least used spaces: " + ", ".join(low) + ".")
+        fair = an.course_fairness(frame, ReferenceRepository(db).courses(), self.rules.min_group_size)
+        high, under = list(fair[fair["flag"] == "High demand"]["course"]), list(fair[fair["flag"] == "Under served"]["course"])
+        if high or under:
+            parts.append("Course groups booking more than their share: " + (", ".join(high) or "none")
+                         + ". Booking less than their share: " + (", ".join(under) or "none") + ".")
+        parts.append("This uses totals only and never shows any named person.")
+        answer["reply"] = " ".join(parts)
+        return answer
+
     def ask(self, user: User, text: str, previous: dict | None = None, ai=None) -> dict:
         """Answers a typed message. Requests for a space get rooms that are really free for this person
         (availability, access and clashes come from the same checks as everything else). Questions get
@@ -676,6 +721,8 @@ class BookingService:
         found = understand(text, now.date(), ai) if text else {}
         answer = {"criteria": dict(previous or {}), "results": [], "alternatives": [], "start": None, "end": None,
                   "kind": "rooms", "source": None}
+        if text and self.ANALYSE.search(text) and self.ABOUT_DATA.search(text):
+            return self._admin_summary(user, answer)
         reading = self.assistant_model().read(text) if text else None
         has_slots = any(k in found for k in ("start", "day", "people"))
         if found.get("room_ref") and not self._room_exists(found, reading):
