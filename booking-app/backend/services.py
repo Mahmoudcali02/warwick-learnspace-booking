@@ -663,6 +663,10 @@ class BookingService:
         if text and self.resources.get(resource_id):
             self.examples.add(text, resource_id, self.clock())
 
+    THANKS = ("Thanks. I can help you book a space or answer questions about the booking rules. "
+              "For example: quiet room for 4 tomorrow 2 to 4.")
+    GREETING = re.compile(r"^\W*(hi+|hello|hey+|hiya|good (morning|afternoon|evening)|who are you|what can you do|help)\b", re.I)
+
     HELLO = ("Hi! Tell me what you need, for example: quiet room for 4 tomorrow 2 to 4. You can also ask me "
              "about the rules, like how long you can book for or what happens if you do not turn up.")
 
@@ -734,7 +738,19 @@ class BookingService:
         answer["reply"] = " ".join(parts)
         return answer
 
+    SHARED_ROOM = re.compile(r"\b(me|myself|i)\b[^.?!]*\b(friends?|colleagues?|classmates?)\b|"
+                             r"\b(friends?|colleagues?|classmates?)\b[^.?!]*\b(me|myself)\b", re.I)
+    SHARED_NOTE = "This will be booked under your name only, so your friend does not get a booking of their own. "
+
     def ask(self, user: User, text: str, previous: dict | None = None, ai=None) -> dict:
+        """Answers a typed message. When the person says a friend will share the space, the reply says the
+        booking is in their name only."""
+        answer = self._ask(user, text, previous, ai)
+        if text and self.SHARED_ROOM.search(text) and answer.get("reply") and answer.get("kind") != "answer":
+            answer["reply"] = self.SHARED_NOTE + answer["reply"]
+        return answer
+
+    def _ask(self, user: User, text: str, previous: dict | None = None, ai=None) -> dict:
         """Answers a typed message. Requests for a space get rooms that are really free for this person
         (availability, access and clashes come from the same checks as everything else). Questions get
         the matching rule or room details. Greetings get a short hello."""
@@ -770,7 +786,7 @@ class BookingService:
         if reading and not has_slots:
             intent, sure = reading["intent"]
             if intent == "chat" and sure >= 0.6 and "type_name" not in found:
-                answer.update(kind="chat", reply=self.HELLO)
+                answer.update(kind="chat", reply=self.HELLO if self.GREETING.match(text) else self.THANKS)
                 return answer
             if intent == "question" and sure >= 0.55:
                 resource_id, room_sure = reading["resource"]
