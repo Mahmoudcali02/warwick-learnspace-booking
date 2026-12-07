@@ -13,6 +13,7 @@ from backend.seed import seed
 
 TODAY = date(2026, 11, 23)
 CLOCK = datetime(2026, 11, 23, 9, 0)
+VOICE_TAG = '<script src="/static/voice.js" defer></script>'
 DEMO_DAY = "2026-11-25"
 
 
@@ -358,7 +359,7 @@ def test_pages_are_python_html_and_css_only(client):
     login(client, "admin01")
     pages += [client.get(path).get_data(as_text=True) for path in ("/analytics", "/bookings", "/admin/resources")]
     for page in pages:
-        assert "<script" not in page
+        assert "<script" not in page.replace(VOICE_TAG, "")        # no inline script. Only the optional voice file
     assert 'title="Week ' in pages[3]                       # analytics bars still label themselves on hover
 
 
@@ -427,7 +428,7 @@ def test_messages_show_as_toasts_that_can_be_closed_without_javascript(client):
     form = {"resource_id": "1", "date": DEMO_DAY, "start": "10:00", "end": "11:00",
             "reason": "Group project work", "notes": "", "csrf_token": token(client, "/bookings/new?resource_id=1")}
     page = client.post("/waitlist", data=form, follow_redirects=True).get_data(as_text=True)
-    assert 'class="toast success"' in page and 'class="toast-close"' in page and "<script" not in page
+    assert 'class="toast success"' in page and 'class="toast-close"' in page and "<script" not in page.replace(VOICE_TAG, "")
 
 
 def test_check_availability_shows_the_chosen_day_without_booking(client):
@@ -670,7 +671,7 @@ def test_booking_form_redraws_the_timeline_when_the_date_changes(client):
     login(client, "u2100001")
     page = client.get("/bookings/new?resource_id=1").get_data(as_text=True)
     assert '<script src="/static/booking.js" defer></script>' in page
-    assert page.count("<script") == 1 and 'value="check"' in page                   # nothing inline, button kept
+    assert page.replace(VOICE_TAG, "").count("<script") == 1 and 'value="check"' in page                   # nothing inline, button kept
     script = client.get("/static/booking.js").get_data(as_text=True)
     assert 'name="date"' in script and 'name="resource_id"' in script and "requestSubmit" in script
 
@@ -782,3 +783,26 @@ def test_staff_and_admin_still_need_their_password(client):
 def test_a_new_id_never_becomes_staff_or_admin(client):
     sign_in(client, "u7654321")
     assert client.get("/analytics").status_code in (302, 403)
+
+
+def test_time_boxes_step_in_thirty_minutes_by_default(client):
+    login(client, "u2100001")
+    assert 'step="1800"' in client.get("/bookings/new").get_data(as_text=True)
+
+
+# ---- voice input in the chat ----
+
+def test_chat_has_an_optional_microphone_button_and_a_privacy_note(client):
+    login(client, "u2100001")
+    page = client.get("/").get_data(as_text=True)
+    assert 'id="chat-mic"' in page and 'aria-label="Speak your request"' in page
+    assert "voice.js" in page
+    assert "Voice is optional" in page and "Washington Space never stores your voice" in page
+
+
+def test_microphone_button_starts_hidden_and_the_script_is_served(client):
+    login(client, "u2100001")
+    page = client.get("/").get_data(as_text=True)
+    assert re.search(r'<button[^>]*id="chat-mic"[^>]*hidden', page)          # only shown when the browser can listen
+    script = client.get("/static/voice.js")
+    assert script.status_code == 200 and b"SpeechRecognition" in script.data

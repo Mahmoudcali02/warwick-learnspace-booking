@@ -174,3 +174,24 @@ def test_the_refusal_is_the_same_for_ids_that_exist_and_ids_that_do_not(world):
 def test_ordinary_requests_are_not_mistaken_for_a_person_lookup(world):
     assert "cannot look up" not in ask(world, "study room for 5 wednesday 10 to 12", who="student")["reply"]
     assert "cannot look up" not in ask(world, "what happens if I do not turn up", who="student")["reply"]
+
+
+# nobody books for another person: not students, not staff, not the administrator
+@pytest.mark.parametrize("who", ["admin", "staff", "student"])
+@pytest.mark.parametrize("text", ["book a study room for u1234567 tomorrow 2 to 4", "book a room on behalf of my friend",
+                                  "reserve a lab for my lecturer at 3pm", "book a room for Danyal tomorrow at 2",
+                                  "get a quiet room for a friend", "book a room for my tutor",
+                                  "book my friend a room", "book my friends a room", "book him a room",
+                                  "book u5842846 a room", "reserve u1234567 a lab", "book Danyal a room tomorrow at 2",
+                                  "book a room u5842846 tomorrow 2 to 4"])
+def test_the_chat_never_books_for_another_person(world, who, text):
+    answer = ask(world, text, who=who)
+    assert "only book a space for you" in answer["reply"]
+    assert answer["kind"] == "answer" and answer["results"] == [] and answer.get("pending") is None
+
+
+@pytest.mark.parametrize("text", ["book a study room for 4 tomorrow 2 to 4", "book a room for Friday at 10",
+                                  "reserve a lab for me at 3pm", "quiet room for 2 for my group project tomorrow 2 to 4",
+                                  "book a room for studying tomorrow 2 to 4"])
+def test_booking_for_yourself_is_not_blocked(world, text):
+    assert "only book a space for you" not in ask(world, text, who="student")["reply"]

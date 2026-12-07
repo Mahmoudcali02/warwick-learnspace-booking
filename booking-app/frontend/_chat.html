@@ -78,7 +78,12 @@
     <label class="sr-only" for="chat-message">Your message</label>
     <input id="chat-message" name="message" maxlength="300" autocomplete="off" required
            placeholder="{{ 'What about Friday? Or: for 6 people' if chat_turns else 'e.g. quiet room for 4 tomorrow 2 to 4' }}">
+    <button class="btn ghost mic" type="button" id="chat-mic" aria-label="Speak your request" title="Speak your request" hidden>
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
+    </button>
     <button class="btn" type="submit">Send</button>
   </form>
   <p class="chat-note">Nothing is booked until you press Confirm booking.</p>
+  <p class="chat-note" id="mic-note" hidden>Voice is optional. Your browser turns speech into text, and Washington Space never stores your voice.</p>
+  <script src="{{ url_for('static', filename='voice.js') }}" defer></script>
 </section>

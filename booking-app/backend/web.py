@@ -95,6 +95,11 @@ def init_app(app) -> None:
         return {"open_offers": get_service().my_offers(user) if user else []}
 
     @app.context_processor
+    def time_step():
+        """The time boxes step in slot sized jumps, 30 minutes normally and 5 in test mode."""
+        return {"time_step_seconds": get_service().rules.slot_minutes * 60}
+
+    @app.context_processor
     def friend_request_dot():
         """A dot on the avatar on every page while a friend request is waiting."""
         user = current_user() if request.endpoint and request.endpoint != "static" else None
