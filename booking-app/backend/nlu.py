@@ -57,7 +57,34 @@ PICKS = ["book it", "yes book it", "book the first one", "book the second one", 
          "book the top one", "ill take it", "book that room", "yes book the first", "go ahead and book it",
          "book the last one", "reserve the second", "book 2.04", "book g.12", "book the pod"]
 CHAT = ["hi", "hello", "hey", "thanks", "thank you", "cheers", "thanks a lot", "good morning", "who are you",
-        "what can you do", "help", "hiya", "ok great", "perfect thanks", "bye", "you are great"]
+        "what can you do", "help", "hiya", "ok great", "perfect thanks", "bye", "you are great",
+        # everyday English: agreeing, thanking, saying goodbye, small talk, not wanting anything
+        "ok", "okay", "alright", "all right", "cool", "fine", "great", "sure", "got it", "i see", "understood",
+        "no worries", "no problem", "that is fine", "sounds good", "nice one", "brilliant", "lovely", "awesome",
+        "thanks mate", "thank you so much", "many thanks", "much appreciated", "great thanks", "ok thanks",
+        "okay thank you", "cheers mate", "ta", "ta very much", "good afternoon", "good evening", "hey there",
+        "hello there", "hi there", "howdy", "see you", "see you later", "goodbye", "good night", "have a nice day",
+        "take care", "talk later", "never mind", "forget it", "it is fine", "that will do", "that is all",
+        "nothing else", "no thanks", "not now", "maybe later", "yes", "yeah", "yep", "no", "nope", "hmm", "oh",
+        "oh ok", "oh right", "i know", "makes sense", "fair enough", "good to know", "interesting", "wow", "lol",
+        "haha", "nice", "well done", "good bot", "how are you", "how is it going", "whats up", "what's up",
+        "are you a robot", "are you a bot", "are you real", "who made you", "tell me a joke", "you are helpful",
+        "thank you very much", "perfect", "excellent", "wonderful", "fantastic", "sorry", "my bad", "excuse me",
+        "pardon", "one moment", "wait", "hold on", "just checking", "just looking", "testing", "test",
+        # compliments about the app
+        "i love washington", "i love washington space", "i love this app", "i love this", "i like this app",
+        "i like washington", "this app is great", "this app is brilliant", "washington is great",
+        "washington space is great", "washington space is brilliant", "you are amazing", "you are awesome",
+        "you are so helpful", "this is so cool", "i love the pink theme", "i love the design", "i like the colours",
+        "great app", "love it", "love this", "best app ever", "this is brilliant", "well done washington",
+        "i like it", "amazing", "this is amazing", "this is great", "this is awesome", "i am impressed",
+        "good job", "nice app", "the app looks great", "i love the chatbot", "the chatbot is great",
+        # not about booking at all
+        "what is the weather", "what is the weather like", "tell me a joke", "who won the football",
+        "what is the capital of france", "how old are you", "what is your name", "what is the time",
+        "play some music", "i am bored", "i am tired", "how was your day", "what is the meaning of life",
+        "do you like pizza", "what is your favourite colour", "sing me a song", "what day is it",
+        "who is the prime minister", "where do you live"]
 ROOM_QUESTIONS = ["is {r} step free", "how many people fit in {r}", "where is {r}", "how big is {r}",
                   "what is {r}", "does {r} have wheelchair access", "which building is {r} in",
                   "how many seats does {r} have", "tell me about {r}", "is {r} accessible"]
@@ -245,7 +272,7 @@ def _examples(resources, learned: list, rng) -> list:
     for text in CHAT:
         rows += [(text, "chat", "none", "none")] * 3
     for text, type_name, resource_id in learned:
-        rows += [(text.lower(), "book", type_name, resource_id)] * 8           # real chats count for more
+        rows += [(text.lower(), "book", type_name, resource_id)] * 12          # real chats count for more
     return rows
 
 
@@ -263,13 +290,19 @@ def build_model(resources: list, rules, learned: list) -> Model:
     def fit(data):
         vec = Vectorizer([r[0] for r in data])
         X = vec.transform([r[0] for r in data])
-        heads = {name: Softmax(X, [r[i] for r in data]) for i, name in ((1, "intent"), (2, "type"), (3, "resource"))}
+        heads = {"intent": Softmax(X, [r[1] for r in data])}
+        asking = [r for r in data if r[1] != "chat"]            # small talk says nothing about what space is wanted
+        Xa = vec.transform([r[0] for r in asking])
+        for i, name in ((2, "type"), (3, "resource")):
+            heads[name] = Softmax(Xa, [r[i] for r in asking])
         return vec, heads
 
     vec, heads = fit(train)                                   # first: measure on the 20% it never saw
     Xt = vec.transform([r[0] for r in test])
-    accuracy = {name: float(np.mean([p[0] == r[i] for p, r in zip(head.predict(Xt), test)]))
-                for i, (name, head) in enumerate(heads.items(), start=1)}
+    accuracy = {}
+    for i, (name, head) in enumerate(heads.items(), start=1):
+        pairs = [(p, r) for p, r in zip(head.predict(Xt), test) if name == "intent" or r[1] != "chat"]
+        accuracy[name] = float(np.mean([p[0] == r[i] for p, r in pairs]))
     vec, heads = fit(rows)                                    # then: learn from everything for real use
     kb_vec = Vectorizer([f"{t} {text} {' '.join(q)}" for t, text, q in kb])
     kb_matrix = kb_vec.transform([f"{t} {text} {' '.join(q)}" for t, text, q in kb])

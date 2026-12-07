@@ -195,3 +195,38 @@ def test_the_chat_never_books_for_another_person(world, who, text):
                                   "book a room for studying tomorrow 2 to 4"])
 def test_booking_for_yourself_is_not_blocked(world, text):
     assert "only book a space for you" not in ask(world, text, who="student")["reply"]
+
+
+# a room for you and a friend is fine, but it is booked in your name only and the chat says so
+@pytest.mark.parametrize("text", ["book my friend and myself a room", "book a room for me and my friend tomorrow 2 to 4",
+                                  "book me and my friends a study room"])
+def test_a_shared_room_is_booked_in_your_name_only_and_the_chat_says_so(world, text):
+    answer = ask(world, text, who="student")
+    assert "under your name only" in answer["reply"]
+
+
+def test_the_shared_room_note_is_not_added_to_ordinary_requests(world):
+    assert "under your name only" not in ask(world, "study room for 4 tomorrow 2 to 4", who="student")["reply"]
+
+
+# a short acknowledgement is not a booking request
+@pytest.mark.parametrize("text", ["Okay", "ok", "thanks", "Thank you", "got it", "cool", "alright", "great thanks", "no worries", "sounds good", "fair enough", "never mind", "cheers mate"])
+def test_an_acknowledgement_gets_a_friendly_reply_not_a_time_question(world, text):
+    answer = ask(world, text, who="student")
+    assert answer["kind"] == "chat" and "What time" not in answer["reply"]
+    assert "quiet room for 4 tomorrow 2 to 4" in answer["reply"]
+
+
+def test_a_real_time_is_still_not_mistaken_for_an_acknowledgement(world):
+    assert ask(world, "ok quiet room for 4 tomorrow 2 to 4", who="student")["kind"] != "chat"
+
+
+# compliments and off topic chat are small talk, never a booking or a rule answer
+@pytest.mark.parametrize("text", ["i love washington", "I love this app", "washington space is great", "i love the pink theme",
+                                  "this app is brilliant", "you are amazing", "best app ever", "love it",
+                                  "what is the weather", "tell me a joke", "what is your name", "i am bored"])
+def test_compliments_and_off_topic_chat_get_a_friendly_redirect(world, text):
+    answer = ask(world, text, who="student")
+    assert answer["kind"] == "chat"
+    assert "What time" not in answer["reply"] and "waitlist" not in answer["reply"].lower()
+    assert "quiet room for 4 tomorrow 2 to 4" in answer["reply"]
