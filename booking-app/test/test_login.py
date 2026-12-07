@@ -70,3 +70,13 @@ def test_demo_login_keeps_the_password_check_for_staff(world):
         assert DemoLogin().authenticate(ctx.request, users) is None
     with form_request("staff01", "pw") as ctx:
         assert DemoLogin().authenticate(ctx.request, users).role == "staff"
+
+
+def test_test_mode_shortens_slots_only_when_the_environment_asks(monkeypatch):
+    from backend.config import Settings
+    monkeypatch.delenv("BOOKING_TEST_MODE", raising=False)
+    assert (Settings().rules.slot_minutes, Settings().rules.min_hours) == (30, 1)
+    monkeypatch.setenv("BOOKING_TEST_MODE", "1")
+    assert (Settings().rules.slot_minutes, Settings().rules.min_hours) == (5, 0.25)
+    monkeypatch.setenv("BOOKING_TEST_MODE", "0")
+    assert (Settings().rules.slot_minutes, Settings().rules.min_hours) == (30, 1)

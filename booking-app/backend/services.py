@@ -674,6 +674,22 @@ class BookingService:
     PERSON_LOOKUP = re.compile(
         r"\bu\d{7}\b|\b(username|user ?name|user id|look ?up (a |the )?(student|user|person|account)|"
         r"find (a |the )?(student|user|person|account)|(email|account) of|bookings? of)\b|@", re.I)
+    # asking for a booking for someone else. A booking is only ever made for the signed in person.
+    FOR_SOMEONE = re.compile(
+        r"\bon behalf of\b|"
+        r"\b(book|reserve|get)\b[^.?!]*\bfor (my |a |the )?(friends?|colleagues?|lecturers?|tutors?|teachers?|managers?|boss|"
+        r"students?|someone|somebody|him|her|another (person|student|user))\b|"
+        r"\b(book|reserve|get)\s+(my |a |the )?(friends?|colleagues?|lecturers?|tutors?|teachers?|managers?|boss|students?|"
+        r"someone|somebody|him|her|them)\s+(a|an|the|some)\b|"
+        r"\b(book|reserve|get)\b[^.?!]*\bu\d{7}\b", re.I)
+    NAMED_PERSON = re.compile(r"\b(?:book|reserve|get)\b[^.?!]*\bfor ([A-Z][a-z]{2,})\b|"
+                              r"\b(?:book|reserve|get)\s+([A-Z][a-z]{2,})\s+(?:a|an|the)\b")
+    NOT_NAMES = {"Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday", "Today", "Tomorrow",
+                 "Tonight", "January", "February", "March", "April", "May", "June", "July", "August", "September",
+                 "October", "November", "December"}
+    NOT_FOR_YOU = ("I can only book a space for you, the person signed in. Nobody can book for someone else, and that "
+                   "includes staff and administrators, so the person who will use the space needs to book it themselves. "
+                   "Tell me what you need for yourself.")
     NO_PEOPLE = ("I cannot look up, confirm or describe any person or account, including whether an ID exists. "
                  "I only share totals. Ask me about bookings, no shows or demand, or tell me what space you need.")
 
@@ -728,6 +744,11 @@ class BookingService:
         found = understand(text, now.date(), ai) if text else {}
         answer = {"criteria": dict(previous or {}), "results": [], "alternatives": [], "start": None, "end": None,
                   "kind": "rooms", "source": None}
+        found_name = self.NAMED_PERSON.search(text or "")
+        name = (found_name.group(1) or found_name.group(2)) if found_name else None
+        if text and (self.FOR_SOMEONE.search(text) or (name and name not in self.NOT_NAMES)):
+            answer.update(kind="answer", source="Booking rules", reply=self.NOT_FOR_YOU)
+            return answer
         if text and self.PERSON_LOOKUP.search(text):
             answer.update(kind="answer", source="Privacy", reply=self.NO_PEOPLE)
             return answer

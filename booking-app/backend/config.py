@@ -36,6 +36,14 @@ class Rules:
         return table.get(type_name, table["default"])
 
 
+def _rules_from_environment() -> Rules:
+    """BOOKING_TEST_MODE=1 allows 15 minute bookings on the 5 minute mark, so check in can be tried quickly.
+    It is off unless the environment asks for it, so everyone else keeps the agreed rules."""
+    if os.environ.get("BOOKING_TEST_MODE") == "1":
+        return Rules(slot_minutes=5, min_hours=0.25)
+    return Rules()
+
+
 @dataclass
 class Settings:
     """Where the database lives and the secret key for sessions. Both can be set by environment variables."""
@@ -44,7 +52,7 @@ class Settings:
     secret_key: str = field(default_factory=lambda: os.environ.get("BOOKING_SECRET", "dev-only-change-me"))
     # demo (ID and password) now, university (Warwick single sign on) once IT connect it
     login_mode: str = field(default_factory=lambda: os.environ.get("BOOKING_LOGIN", "demo"))
-    rules: Rules = field(default_factory=Rules)
+    rules: Rules = field(default_factory=_rules_from_environment)
 
 
 STATUS_CONFIRMED = "Confirmed"

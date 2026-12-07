@@ -23,8 +23,8 @@
     <label>Reason for booking
       <select name="reason">{% for r in reasons %}<option {% if r == reason %}selected{% endif %}>{{ r }}</option>{% endfor %}</select>
     </label>
-    <label>Start time <input type="time" name="start" value="{{ start }}" step="1800" required {% if errors %}class="bad" aria-invalid="true"{% endif %}></label>
-    <label>End time <input type="time" name="end" value="{{ end }}" step="1800" required {% if errors %}class="bad" aria-invalid="true"{% endif %}></label>
+    <label>Start time <input type="time" name="start" value="{{ start }}" step="{{ time_step_seconds }}" required {% if errors %}class="bad" aria-invalid="true"{% endif %}></label>
+    <label>End time <input type="time" name="end" value="{{ end }}" step="{{ time_step_seconds }}" required {% if errors %}class="bad" aria-invalid="true"{% endif %}></label>
     {% if editing %}
     <label>Status
       <select name="status">{% for s in statuses %}<option {% if s == status %}selected{% endif %}>{{ s }}</option>{% endfor %}</select>

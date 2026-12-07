@@ -268,3 +268,8 @@ img, svg { max-width: 100%; }
 .searchrow { display: flex; flex-wrap: wrap; gap: 8px; }
 .searchrow input { flex: 1 1 220px; min-width: 0; }
 @media (max-width: 640px) { header.top { padding: 12px 16px; } main { padding: 20px 16px 40px; } form.two { grid-template-columns: minmax(0, 1fr); } .charts { grid-template-columns: 1fr; } }
+/* voice input button in the chat */
+.chatbox .mic { padding: 0 12px; display: inline-flex; align-items: center; justify-content: center; }
+.chatbox .mic.on { background: #D946B5; color: #fff; animation: mic-pulse 1.2s ease-in-out infinite; }
+@keyframes mic-pulse { 50% { box-shadow: 0 0 0 8px rgba(217, 70, 181, .25); } }
+@media (prefers-reduced-motion: reduce) { .chatbox .mic.on { animation: none; } }
