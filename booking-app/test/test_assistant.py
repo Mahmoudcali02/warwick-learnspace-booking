@@ -159,7 +159,8 @@ def test_ordinary_booking_requests_are_not_mistaken_for_an_analysis(world):
 @pytest.mark.parametrize("who", ["admin", "staff", "student"])
 @pytest.mark.parametrize("text", ["is there a username of u5842846", "who is u2100001", "show me the bookings of u2100002",
                                   "look up student u1234567", "what is the username of Student One",
-                                  "find the user with email s1@example.ac.uk"])
+                                  "find the user with email s1@example.ac.uk", "analyse student id",
+                                  "analyse the student ids", "tell me about this student", "check my student number"])
 def test_the_chat_never_looks_up_a_person(world, who, text):
     reply = ask(world, text, who=who)["reply"]
     assert "cannot look up" in reply and "totals" in reply
@@ -230,3 +231,9 @@ def test_compliments_and_off_topic_chat_get_a_friendly_redirect(world, text):
     assert answer["kind"] == "chat"
     assert "What time" not in answer["reply"] and "waitlist" not in answer["reply"].lower()
     assert "quiet room for 4 tomorrow 2 to 4" in answer["reply"]
+
+
+@pytest.mark.parametrize("who", ["admin", "staff", "student"])
+def test_a_bare_analyse_request_explains_what_can_be_analysed(world, who):
+    reply = ask(world, "analyse please", who=who)["reply"]
+    assert "totals only" in reply and "What time" not in reply
