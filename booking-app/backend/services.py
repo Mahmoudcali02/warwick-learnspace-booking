@@ -676,7 +676,8 @@ class BookingService:
 
     # a university ID, or words asking about a person or an account. The chat never answers these.
     PERSON_LOOKUP = re.compile(
-        r"\bu\d{7}\b|\b(username|user ?name|user id|look ?up (a |the )?(student|user|person|account)|"
+        r"\bu\d{7}\b|\b(username|user ?name|user id|(student|university|uni|warwick) (id|number)s?|"
+        r"(analy[sz]e|check|show|find|get|tell me about|who is) (a |the |this |that |my )?(student|person|user|account)s?\b|look ?up (a |the )?(student|user|person|account)|"
         r"find (a |the )?(student|user|person|account)|(email|account) of|bookings? of)\b|@", re.I)
     # asking for a booking for someone else. A booking is only ever made for the signed in person.
     FOR_SOMEONE = re.compile(
@@ -696,6 +697,10 @@ class BookingService:
                    "Tell me what you need for yourself.")
     NO_PEOPLE = ("I cannot look up, confirm or describe any person or account, including whether an ID exists. "
                  "I only share totals. Ask me about bookings, no shows or demand, or tell me what space you need.")
+
+    ANALYSE_HELP = ("I can analyse booking totals only, never a person. Administrators can ask, for example, "
+                    "analyse the admin data, or which spaces have the most no shows. Students can ask about rules or "
+                    "tell me what space they need.")
 
     def _admin_summary(self, user: User, answer: dict) -> dict:
         """Totals only: counts, rates, trends and groups. Never a named person. Administrators only."""
@@ -770,6 +775,9 @@ class BookingService:
             return answer
         if text and self.ANALYSE.search(text) and self.ABOUT_DATA.search(text):
             return self._admin_summary(user, answer)
+        if text and self.ANALYSE.search(text) and not found:
+            answer.update(kind="answer", source="Admin analytics, totals only", reply=self.ANALYSE_HELP)
+            return answer
         reading = self.assistant_model().read(text) if text else None
         has_slots = any(k in found for k in ("start", "day", "people"))
         if found.get("room_ref") and not self._room_exists(found, reading):
